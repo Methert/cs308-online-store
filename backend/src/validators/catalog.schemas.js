@@ -264,6 +264,22 @@ const updateStockSchema = z
     error: 'Send exactly one of stockQuantity or change',
   });
 
+// PATCH /api/products/:id/discount   (sales manager, requirement 11)
+//   { "discountPercent": 20 }  -> 20% off;  { "discountPercent": 0 } -> no discount
+// 90 is the most the database allows (products_discount_percent_check), so a card is never free.
+const MAX_DISCOUNT_PERCENT = 90;
+
+const discountSchema = z.strictObject(
+  {
+    discountPercent: z
+      .number({ error: 'discountPercent is required and must be a number' })
+      .int('discountPercent must be a whole number')
+      .min(0, 'discountPercent cannot be negative')
+      .max(MAX_DISCOUNT_PERCENT, `discountPercent must be at most ${MAX_DISCOUNT_PERCENT}`),
+  },
+  { error: (issue) => unknownFieldMessage(issue) },
+);
+
 // --- Request bodies: categories ----------------------------------------------
 
 const releaseDate = z
@@ -328,6 +344,8 @@ module.exports = {
   createProductSchema,
   updateProductSchema,
   updateStockSchema,
+  discountSchema,
+  MAX_DISCOUNT_PERCENT,
   createCategorySchema,
   updateCategorySchema,
   parseId,

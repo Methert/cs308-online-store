@@ -14,6 +14,9 @@
 //   PATCH  /api/products/:id          change product fields (not the stock)
 //   DELETE /api/products/:id          take the product off sale (the row is kept)
 //   PATCH  /api/products/:id/stock    set the stock, or add/remove copies
+//
+// Sales manager only (requirement 11):
+//   PATCH  /api/products/:id/discount { "discountPercent": 20 } -> also emails wish-list users
 const express = require('express');
 const { validateBody } = require('../middleware/validateBody');
 const { validateQuery } = require('../middleware/validateQuery');
@@ -23,13 +26,21 @@ const {
   createProductSchema,
   updateProductSchema,
   updateStockSchema,
+  discountSchema,
   parseId,
 } = require('../validators/catalog.schemas');
 
-function createProductRouter({ productService, authenticate, requireRole, ROLES }) {
+function createProductRouter({
+  productService,
+  discountService,
+  authenticate,
+  requireRole,
+  ROLES,
+}) {
   const router = express.Router();
   const managersOnly = [authenticate, requireRole(ROLES.PRODUCT_MANAGER, ROLES.SALES_MANAGER)];
   const productManagerOnly = [authenticate, requireRole(ROLES.PRODUCT_MANAGER)];
+  const salesManagerOnly = [authenticate, requireRole(ROLES.SALES_MANAGER)];
   const productId = (req) => parseId(req.params.id, 'Product id');
 
   // --- Public ----------------------------------------------------------------
@@ -89,6 +100,18 @@ function createProductRouter({ productService, authenticate, requireRole, ROLES 
     async (req, res) => {
       const product = await productService.updateStock(productId(req), req.body);
       res.status(200).json({ data: { product } });
+    },
+  );
+
+  // --- Sales manager ---------------------------------------------------------
+
+  router.patch(
+    '/:id/discount',
+    ...salesManagerOnly,
+    validateBody(discountSchema),
+    async (req, res) => {
+      const result = await discountService.setDiscount(productId(req), req.body.discountPercent);
+      res.status(200).json({ data: result });
     },
   );
 

@@ -1,6 +1,7 @@
 // Business rules of the product catalog (requirements 1, 3, 7, 9 and 12). No HTTP and no
 // database code here: the routes call these functions and the repository does the queries.
 const { AppError } = require('../utils/AppError');
+const { discountedPrice } = require('../utils/pricing');
 
 // Prisma returns DECIMAL columns as Decimal objects, which JSON would turn into strings
 // ("129.9"). The API sends plain numbers; DECIMAL(10, 2) fits a JavaScript number exactly
@@ -31,6 +32,10 @@ function toPublicProduct(product) {
     rarity: product.rarity,
     condition: product.condition,
     price: toMoney(product.price),
+    // The sales manager's discount (requirement 11). discountedPrice is what the customer pays;
+    // it equals price when there is no discount.
+    discountPercent: product.discountPercent ?? 0,
+    discountedPrice: discountedPrice(product.price, product.discountPercent),
     stockQuantity: product.stockQuantity,
     inStock: product.stockQuantity > 0,
     warrantyStatus: product.warrantyStatus,
