@@ -15,6 +15,8 @@ const { createAuthRouter } = require('./routes/auth.routes');
 const { createHealthRouter } = require('./routes/health.routes');
 const { createCartRouter } = require('./routes/cart.routes');
 const { createOrderRouter } = require('./routes/orders.routes');
+const { createRevenueRouter }  = require('./routes/revenue.routes');
+const { createReturnsRouter }  = require('./routes/returns.routes');
 const { ROLES } = require('./constants/roles');
 
 /**
@@ -65,6 +67,8 @@ function createApp({ config, userRepository, checkDatabase, prisma = null, logge
   );
   app.use('/api/cart', createCartRouter(deps));
   app.use('/api/orders', createOrderRouter({ ...deps, config }));
+  app.use('/api/revenue', createRevenueRouter(deps));
+  app.use('/api/returns', createReturnsRouter(deps));
   // Example (products):  app.use('/api/products', createProductRouter(deps));
 
   // --- Last: unknown URLs and the error handler ------------------------------
