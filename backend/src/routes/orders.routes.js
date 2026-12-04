@@ -17,6 +17,7 @@ const express = require('express');
 const { AppError }          = require('../utils/AppError');
 const { ROLES }             = require('../constants/roles');
 const { createInvoiceService } = require('../services/invoice.service');
+const { createReturnService }  = require('../services/return.service');
 
 // Same test cards the frontend checkout page declines (req. 15).
 const DECLINED_CARDS = {
@@ -45,6 +46,7 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
   router.use(authenticate); // every order endpoint requires login
 
   const invoiceService = prisma ? createInvoiceService({ prisma }) : null;
+  const returnService  = prisma ? createReturnService({ prisma })  : null;
 
   // POST /api/orders  – place order from the logged-in user's cart (mock payment)
   router.post('/', async (req, res) => {
@@ -224,8 +226,10 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
 
     const items = await prisma.orderItem.findMany({ where: { orderId: id } });
 
+    let totalRefund = 0;
     for (const item of items) {
       const refundAmount = Number(item.unitPrice) * item.quantity;
+      totalRefund += refundAmount;
       await prisma.$executeRaw`
         INSERT INTO return_requests
           (order_item_id, user_id, quantity, reason, status, refund_amount, created_at)
@@ -233,6 +237,17 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
           (${item.id}, ${req.user.id}, ${item.quantity}, ${reason},
            'requested'::return_status, ${refundAmount}, NOW())
       `;
+    }
+
+    // Fire-and-forget: notify all sales managers of the new return request (req. 13).
+    if (returnService) {
+      returnService.notifySalesManagers({
+        orderId: id,
+        userId:  req.user.id,
+        totalRefund,
+      }).catch((err) =>
+        console.error(`Return SM notification failed for order ${id}:`, err.message),
+      );
     }
 
     res.status(202).json({
