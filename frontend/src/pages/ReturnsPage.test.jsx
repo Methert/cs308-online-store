@@ -6,23 +6,19 @@ import { renderShop } from '../test/render-shop.jsx';
 
 const salesManager = { ...customer, id: 8, name: 'Sales Manager', email: 'sales@pokeshop.test', role: 'sales_manager' };
 
-// return requests the way the page expects GET /api/returns to send them (see state/sales-api.js)
+// return requests the way GET /api/returns sends them: database column names, newest first
 function fakeReturns() {
-  const buyer = { id: 99, name: 'Demo Customer', email: 'customer@pokeshop.test' };
+  const buyer = { user_id: 99, customer_name: 'Demo Customer', customer_email: 'customer@pokeshop.test' };
   const returns = [
-    { id: 12, status: 'requested', quantity: 1, refundAmount: 28.9, reason: 'The card arrived bent', createdAt: '2026-12-01T10:00:00Z',
-      orderId: 1001, customer: buyer, product: { id: 166, name: 'Bulbasaur' } },
-    { id: 13, status: 'requested', quantity: 2, refundAmount: 39.8, reason: null, createdAt: '2026-12-02T08:30:00Z',
-      orderId: 1001, customer: buyer, product: { id: 193, name: 'Mew ex' } },
-    { id: 9, status: 'approved', quantity: 1, refundAmount: 22.5, reason: 'Wrong card', createdAt: '2026-11-20T12:00:00Z',
-      orderId: 1002, customer: buyer, product: { id: 173, name: 'Pikachu' } },
+    { id: 13, order_item_id: 502, quantity: 2, refund_amount: '39.80', status: 'requested', reason: null,
+      created_at: '2026-12-02T08:30:00.000Z', product_id: 193, order_id: 1001, ...buyer },
+    { id: 12, order_item_id: 501, quantity: 1, refund_amount: '28.90', status: 'requested', reason: 'The card arrived bent',
+      created_at: '2026-12-01T10:00:00.000Z', product_id: 166, order_id: 1001, ...buyer },
+    // product 999 was taken off sale, so it is not one of the shop's cards
+    { id: 9, order_item_id: 498, quantity: 1, refund_amount: '22.50', status: 'approved', reason: 'Wrong card',
+      created_at: '2026-11-20T12:00:00.000Z', product_id: 999, order_id: 1002, ...buyer },
   ];
-  api.overrides.set('GET /api/returns', ({ url }) => {
-    const query = new URL(url, 'http://shop.test').searchParams;
-    const status = query.get('status');
-    const rows = status ? returns.filter(row => row.status === status) : returns;
-    return success({ returns: rows, pagination: { page: Number(query.get('page')), limit: 20, total: rows.length, totalPages: 1 } });
-  });
+  api.overrides.set('GET /api/returns', () => success({ returns }));
   return returns;
 }
 
@@ -31,52 +27,64 @@ function returnNumbers() {
   return screen.getAllByRole('rowheader').map(cell => cell.textContent);
 }
 
+function returnCalls() {
+  return api.calls.filter(call => call.path === '/api/returns');
+}
+
 test('a customer cannot open the return requests', async () => {
   api.signIn(customer);
   renderShop('/returns');
   expect(await screen.findByRole('heading', { name: 'Sales manager access required' })).toBeTruthy();
-  expect(api.calls.some(call => call.path === '/api/returns')).toBe(false);
+  expect(returnCalls()).toHaveLength(0);
 });
 
-test('the waiting return requests come first and can be filtered', async () => {
+test('the waiting return requests are shown first and the filters need no new request', async () => {
   const user = userEvent.setup();
   api.signIn(salesManager);
   fakeReturns();
   renderShop('/returns');
   await screen.findAllByRole('rowheader');
-  expect(returnNumbers()).toEqual(['#12', '#13']);
-  const call = api.calls.find(call => call.path === '/api/returns');
-  expect(call.url).toContain('status=requested');
-  expect(call.options.headers.Authorization).toBe('Bearer token:8');
+  expect(returnNumbers()).toEqual(['#13', '#12']);
+  expect(returnCalls()[0].options.headers.Authorization).toBe('Bearer token:8');
   const [, first, second] = screen.getAllByRole('row');
-  expect(within(first).getByText('$28.90')).toBeTruthy();
-  expect(within(first).getByText('The card arrived bent')).toBeTruthy();
-  expect(within(first).getByText('ID 99')).toBeTruthy();
-  expect(within(first).getByText('ID 166')).toBeTruthy();
-  expect(within(second).getByText('No reason given')).toBeTruthy();
+  // the API sends the product ID, the name comes from the shop's cards
+  expect(within(first).getByText('Mew ex')).toBeTruthy();
+  expect(within(first).getByText('$39.80')).toBeTruthy();
+  expect(within(first).getByText('No reason given')).toBeTruthy();
+  expect(within(second).getByText('Bulbasaur')).toBeTruthy();
+  expect(within(second).getByText('The card arrived bent')).toBeTruthy();
+  expect(within(second).getByText('ID 99')).toBeTruthy();
+  expect(within(second).getByText('ID 166')).toBeTruthy();
 
+  const loads = returnCalls().length;
   await user.click(screen.getByRole('button', { name: 'All' }));
-  await waitFor(() => expect(returnNumbers()).toEqual(['#12', '#13', '#9']));
-  expect(api.calls.filter(call => call.path === '/api/returns').at(-1).url).not.toContain('status=');
-  // a decided request has no buttons
-  expect(within(screen.getAllByRole('row')[3]).queryByRole('button')).toBeNull();
+  expect(returnNumbers()).toEqual(['#13', '#12', '#9']);
+  expect(returnCalls()).toHaveLength(loads);
+  // a decided request has no buttons, and a card that is not in the shop any more is shown with its ID
+  const decided = screen.getAllByRole('row')[3];
+  expect(within(decided).queryByRole('button')).toBeNull();
+  expect(within(decided).getByText('Card #999')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Rejected' }));
-  expect(await screen.findByRole('heading', { name: 'No rejected returns' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'No rejected returns' })).toBeTruthy();
 });
 
 test('approving a return refunds the customer and loads the shop stock again', async () => {
   const user = userEvent.setup();
   api.signIn(salesManager);
   fakeReturns();
-  api.overrides.set('PATCH /api/returns/12', ({ body }) => success({ returnRequest: { id: 12, status: body.status } }));
+  api.overrides.set('PATCH /api/returns/12', ({ body }) => success({ id: 12, action: body.action, status: 'approved' }));
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   renderShop('/returns');
   await user.click(await screen.findByRole('button', { name: 'Approve refund: return #12, Bulbasaur' }));
   expect(await screen.findByText('Return #12 was approved. $28.90 goes back to Demo Customer.')).toBeTruthy();
-  expect(confirm.mock.calls[0][0]).toContain('Demo Customer gets $28.90 back');
+  expect(confirm.mock.calls[0][0]).toContain('Demo Customer gets $28.90 back and 1 × Bulbasaur goes back into stock');
   const call = api.calls.find(call => call.method === 'PATCH');
   expect(call.path).toBe('/api/returns/12');
-  expect(call.body).toEqual({ status: 'approved' });
+  expect(call.body).toEqual({ action: 'approve' });
+  // it does not wait any more, so it moves to the approved requests
+  expect(returnNumbers()).toEqual(['#13']);
+  await user.click(screen.getByRole('button', { name: 'Approved' }));
+  expect(returnNumbers()).toEqual(['#12', '#9']);
   const row = screen.getAllByRole('row')[1];
   expect(within(row).getByText('Approved')).toBeTruthy();
   expect(within(row).queryByRole('button')).toBeNull();
@@ -88,7 +96,7 @@ test('a return is only rejected after the manager confirms it', async () => {
   const user = userEvent.setup();
   api.signIn(salesManager);
   fakeReturns();
-  api.overrides.set('PATCH /api/returns/13', ({ body }) => success({ returnRequest: { id: 13, status: body.status } }));
+  api.overrides.set('PATCH /api/returns/13', ({ body }) => success({ id: 13, action: body.action, status: 'rejected' }));
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   renderShop('/returns');
   const reject = await screen.findByRole('button', { name: 'Reject: return #13, Mew ex' });
@@ -98,8 +106,9 @@ test('a return is only rejected after the manager confirms it', async () => {
   confirm.mockReturnValue(true);
   await user.click(reject);
   expect(await screen.findByText('Return #13 was rejected.')).toBeTruthy();
-  expect(api.calls.find(call => call.method === 'PATCH').body).toEqual({ status: 'rejected' });
-  expect(within(screen.getAllByRole('row')[2]).getByText('Rejected')).toBeTruthy();
+  expect(api.calls.find(call => call.method === 'PATCH').body).toEqual({ action: 'reject' });
+  await user.click(screen.getByRole('button', { name: 'Rejected' }));
+  expect(returnNumbers()).toEqual(['#13']);
 });
 
 test('a return that was already decided shows the reason and loads the list again', async () => {
@@ -108,13 +117,13 @@ test('a return that was already decided shows the reason and loads the list agai
   const returns = fakeReturns();
   api.overrides.set('PATCH /api/returns/12', () => {
     // it was approved in another tab a moment ago
-    returns[0].status = 'approved';
-    return failure('This return request was already decided', 409);
+    returns[1].status = 'approved';
+    return failure('Return request is already resolved', 409);
   });
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   renderShop('/returns');
   await user.click(await screen.findByRole('button', { name: 'Reject: return #12, Bulbasaur' }));
-  expect((await screen.findByRole('alert')).textContent).toBe('Return #12: This return request was already decided');
+  expect((await screen.findByRole('alert')).textContent).toBe('Return #12: Return request is already resolved');
   await waitFor(() => expect(returnNumbers()).toEqual(['#13']));
 });
 
@@ -126,5 +135,5 @@ test('return requests that could not be loaded can be loaded again', async () =>
   expect((await screen.findByRole('alert')).textContent).toContain('Return requests could not be loaded. The database is not reachable');
   fakeReturns();
   await user.click(screen.getByRole('button', { name: 'Try again' }));
-  await waitFor(() => expect(returnNumbers()).toEqual(['#12', '#13']));
+  await waitFor(() => expect(returnNumbers()).toEqual(['#13', '#12']));
 });

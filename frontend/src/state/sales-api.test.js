@@ -1,22 +1,31 @@
 import { expect, test, vi } from 'vitest';
 import { api, failure } from '../test/api-fixture.js';
 import {
-  dailyTotals, fetchInvoicePdf, fromServerInvoice, fromServerReturn, fromServerSaleProduct, isDiscount, lastDays, sumTotals, toDateInput,
+  daysBetween, fetchInvoicePdf, fromServerInvoice, fromServerReturn, fromServerSaleProduct, isDiscount, lastDays, loadRevenue, sumTotals,
+  toDateInput,
 } from './sales-api.js';
 import { AUTH_KEY } from './storage.js';
 
-test('revenue rows are added up per day in cents, a card without a cost costs half of its price', () => {
-  const days = dailyTotals([
-    { date: '2026-11-05', revenue: 30, cost: 40 },
-    { date: '2026-11-03', revenue: 45, cost: 20 },
-    { date: '2026-11-03T15:30:00.000Z', revenue: 10.5, cost: null },
+test('revenue is asked one day at a time and kept in cents', async () => {
+  // the totals GET /api/revenue sends for each day (the backend already counts half of the price when a card has no cost)
+  const totals = { '2026-11-30': { revenue: 45, cost: 20 }, '2026-12-01': { revenue: 10.5, cost: 15 } };
+  const authorizedRequest = vi.fn(async path => {
+    const day = new URLSearchParams(path.split('?')[1]).get('from');
+    return { revenue: totals[day]?.revenue ?? 0, cost: totals[day]?.cost ?? 0 };
+  });
+  const days = await loadRevenue(authorizedRequest, { from: '2026-11-30', to: '2026-12-02' });
+  expect(authorizedRequest.mock.calls.map(call => call[0])).toEqual([
+    '/revenue?from=2026-11-30&to=2026-11-30',
+    '/revenue?from=2026-12-01&to=2026-12-01',
+    '/revenue?from=2026-12-02&to=2026-12-02',
   ]);
   expect(days).toEqual([
-    { date: '2026-11-03', revenue: 5550, cost: 2525, profit: 3025 },
+    { date: '2026-11-30', revenue: 4500, cost: 2000, profit: 2500 },
     // more cost than revenue is a loss
-    { date: '2026-11-05', revenue: 3000, cost: 4000, profit: -1000 },
+    { date: '2026-12-01', revenue: 1050, cost: 1500, profit: -450 },
+    { date: '2026-12-02', revenue: 0, cost: 0, profit: 0 },
   ]);
-  expect(sumTotals(days)).toEqual({ revenue: 8550, cost: 6525, profit: 2025 });
+  expect(sumTotals(days)).toEqual({ revenue: 5550, cost: 3500, profit: 2050 });
   expect(sumTotals([])).toEqual({ revenue: 0, cost: 0, profit: 0 });
 });
 
@@ -24,6 +33,9 @@ test('the default date range is the last 30 days with today included', () => {
   expect(toDateInput(new Date(2026, 0, 5))).toBe('2026-01-05');
   expect(lastDays(30, new Date(2026, 11, 4))).toEqual({ from: '2026-11-05', to: '2026-12-04' });
   expect(lastDays(1, new Date(2026, 11, 4))).toEqual({ from: '2026-12-04', to: '2026-12-04' });
+  expect(daysBetween('2026-11-29', '2026-12-02')).toEqual(['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02']);
+  expect(daysBetween('2028-02-28', '2028-03-01')).toEqual(['2028-02-28', '2028-02-29', '2028-03-01']);
+  expect(daysBetween(lastDays(30).from, lastDays(30).to)).toHaveLength(30);
 });
 
 test('a discount is a whole percent from 0 to 90', () => {
@@ -49,14 +61,15 @@ test('an invoice from the invoice list gets short names and cents', () => {
   });
 });
 
-test('a return request keeps the refund the customer paid in cents', () => {
-  // the database sends DECIMAL columns as text when they are not changed to numbers
+test('a return request gets short names and the refund the customer paid in cents', () => {
+  // GET /api/returns sends the column names of the database, and DECIMAL columns as text
   expect(fromServerReturn({
-    id: 12, status: 'requested', quantity: 2, refundAmount: '39.80', reason: null, createdAt: '2026-12-01T10:00:00.000Z',
-    orderId: 1001, customer: { id: 99, name: 'Demo Customer' }, product: { id: 193, name: 'Mew ex' },
+    id: 12, order_item_id: 501, user_id: 99, quantity: 2, refund_amount: '39.80', status: 'requested', reason: null,
+    created_at: '2026-12-01T10:00:00.000Z', product_id: 193, order_id: 1001, customer_name: 'Demo Customer',
+    customer_email: 'customer@pokeshop.test',
   })).toEqual({
     id: 12, status: 'requested', quantity: 2, refund: 3980, reason: '', requestedAt: '2026-12-01T10:00:00.000Z',
-    orderId: 1001, customerId: 99, customerName: 'Demo Customer', productId: 193, productName: 'Mew ex',
+    orderId: 1001, customerId: 99, customerName: 'Demo Customer', productId: 193,
   });
 });
 

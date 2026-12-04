@@ -4,20 +4,12 @@ import { fromServerProduct } from './products-api.js';
 import { readToken } from './storage.js';
 
 // Everything the sales manager pages (Req. 11 and 16) send to the API or read from it.
-//
-// Discounts and invoices use the endpoints in backend/README.md ("Discount API", "Invoice list API").
-//
-// Return requests and revenue have no endpoint on dev yet. The pages expect these ones;
-// if the real API is different, only this file has to change:
-//   GET   /api/returns?status=requested&page=1
-//         -> { returns: [{ id, status, quantity, refundAmount, reason, createdAt, orderId,
-//                          customer: { id, name, email }, product: { id, name } }], pagination }
-//   PATCH /api/returns/:id   { "status": "approved" }  or  { "status": "rejected" }
-//         -> { returnRequest: { ...the same fields, with the new status } }
-//         approving puts the cards back in stock and refunds the price that was paid (Req. 16)
-//   GET   /api/revenue?from=2026-11-01&to=2026-11-30   (both days included, like /api/invoices)
-//         -> { days: [{ date: "2026-11-03", revenue: 45, cost: 22.5 }] }
-//         one row per day (one row per sold card also works); cost can be null (Req. 11)
+// The endpoints are in backend/README.md and backend/src/routes:
+//   discounts         PATCH /api/products/:id/discount  { "discountPercent": 20 }
+//   invoice list      GET   /api/invoices?from=&to=&page=  and GET /api/invoices/:id/pdf
+//   return requests   GET   /api/returns  (every request, newest first)
+//                     PATCH /api/returns/:id  { "action": "approve" }  or  { "action": "reject" }
+//   revenue           GET   /api/revenue?from=&to=  (the totals of the range)
 
 // the database allows 0 to 90 percent, so a card is never free
 export const MAX_DISCOUNT = 90;
@@ -44,6 +36,17 @@ export function lastDays(days, today = new Date()) {
   const from = new Date(today);
   from.setDate(from.getDate() - (days - 1));
   return { from: toDateInput(from), to: toDateInput(today) };
+}
+
+// every day from `from` to `to`, both included, as "2026-11-03"
+export function daysBetween(from, to) {
+  const days = [];
+  const day = new Date(`${from}T00:00:00`);
+  while (toDateInput(day) <= to) {
+    days.push(toDateInput(day));
+    day.setDate(day.getDate() + 1);
+  }
+  return days;
 }
 
 // "2026-11-03" -> "Nov 3" (read as a local day, so the time zone cannot move it to Nov 2)
@@ -126,56 +129,51 @@ export async function fetchInvoicePdf(pdfUrl) {
   return URL.createObjectURL(await response.blob());
 }
 
-// --- return requests (endpoint expected, see the top of this file) ---------
+// --- return requests --------------------------------------------------------
 
+// GET /api/returns sends the database column names (refund_amount, ...) and no card name,
+// the page takes the card name from the shop's catalog
 export function fromServerReturn(row) {
   return {
     id: row.id,
     status: row.status,
     quantity: row.quantity,
     // the price the customer really paid, after any discount (Req. 16)
-    refund: toCents(row.refundAmount),
+    refund: toCents(row.refund_amount),
     reason: row.reason ?? '',
-    requestedAt: row.createdAt,
-    orderId: row.orderId,
-    customerId: row.customer?.id,
-    customerName: row.customer?.name ?? '',
-    productId: row.product?.id,
-    productName: row.product?.name ?? '',
+    requestedAt: row.created_at,
+    orderId: row.order_id,
+    customerId: row.user_id,
+    customerName: row.customer_name,
+    productId: row.product_id,
   };
 }
 
-export async function loadReturns(authorizedRequest, { status, page }, signal) {
-  const query = status === 'all' ? `?page=${page}` : `?status=${status}&page=${page}`;
-  const data = await authorizedRequest(`/returns${query}`, { signal });
-  return { returns: data.returns.map(fromServerReturn), totalPages: data.pagination.totalPages };
+// every return request, newest first (the page filters them by status itself)
+export async function loadReturns(authorizedRequest, signal) {
+  const data = await authorizedRequest('/returns', { signal });
+  return data.returns.map(fromServerReturn);
 }
 
-// decision is "approved" or "rejected", the server sends the changed request back
-export async function reviewReturn(authorizedRequest, id, decision) {
-  const data = await authorizedRequest(`/returns/${id}`, { method: 'PATCH', body: { status: decision } });
-  return data.returnRequest.status;
+// action is "approve" or "reject", the answer has the new status ("approved" or "rejected")
+// approving puts the cards back in stock, the customer gets an email either way
+export async function reviewReturn(authorizedRequest, id, action) {
+  const data = await authorizedRequest(`/returns/${id}`, { method: 'PATCH', body: { action } });
+  return data.status;
 }
 
-// --- revenue (endpoint expected, see the top of this file) -----------------
+// --- revenue -----------------------------------------------------------------
 
-// rows in dollars -> one entry per day in cents, oldest day first
-// profit = revenue - cost, a negative profit is a loss
+// every day is one request, so a range can be at most this long
+export const MAX_REVENUE_DAYS = 92;
+
+// rows in dollars -> the same days in cents, profit = revenue - cost (negative is a loss)
 export function dailyTotals(rows) {
-  const days = new Map();
-  for (const row of rows) {
-    const date = row.date.slice(0, 10);
+  return rows.map(row => {
     const revenue = toCents(row.revenue);
-    // no cost was entered for the card: it is half of the sale price (Req. 11)
-    const cost = row.cost == null ? Math.round(revenue / 2) : toCents(row.cost);
-    const day = days.get(date) ?? { date, revenue: 0, cost: 0 };
-    day.revenue += revenue;
-    day.cost += cost;
-    days.set(date, day);
-  }
-  return [...days.values()]
-    .map(day => ({ ...day, profit: day.revenue - day.cost }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+    const cost = toCents(row.cost);
+    return { date: row.date, revenue, cost, profit: revenue - cost };
+  });
 }
 
 export function sumTotals(days) {
@@ -186,7 +184,11 @@ export function sumTotals(days) {
   }), { revenue: 0, cost: 0, profit: 0 });
 }
 
+// GET /api/revenue gives the totals of a range: { revenue, cost, profit, orderCount, itemsSold }.
+// The chart needs every day, so each day is asked on its own (from and to are that day).
+// The backend leaves out cancelled orders and counts half of the price when a card has no cost (Req. 11).
 export async function loadRevenue(authorizedRequest, { from, to }, signal) {
-  const data = await authorizedRequest(`/revenue?from=${from}&to=${to}`, { signal });
-  return dailyTotals(data.days);
+  const days = daysBetween(from, to);
+  const answers = await Promise.all(days.map(day => authorizedRequest(`/revenue?from=${day}&to=${day}`, { signal })));
+  return dailyTotals(answers.map((data, index) => ({ date: days[index], revenue: data.revenue, cost: data.cost })));
 }

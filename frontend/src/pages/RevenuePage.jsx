@@ -4,7 +4,7 @@ import { DateRangeForm } from '../components/DateRangeForm.jsx';
 import { Loading, RequestError } from '../components/RequestState.jsx';
 import { money } from '../state/cart.js';
 import { formatDate } from '../state/orders.js';
-import { lastDays, loadRevenue, shortDay, sumTotals } from '../state/sales-api.js';
+import { lastDays, loadRevenue, MAX_REVENUE_DAYS, shortDay, sumTotals } from '../state/sales-api.js';
 import { useShop } from '../state/ShopContext.jsx';
 import './pages.css';
 
@@ -102,15 +102,16 @@ export function RevenuePage() {
     {!user && <Link className="secondary" to="/sign-in" state={{ from: '/revenue' }}>Sign in</Link>}
   </section>;
 
+  // every day of the range is in the list, the days without orders have 0 revenue
+  const totals = sumTotals(resource.days);
   let content;
   if (resource.status === 'loading') {
     content = <Loading>Loading revenue...</Loading>;
   } else if (resource.status === 'error') {
     content = <RequestError message={`Revenue could not be loaded. ${resource.error}`} onRetry={() => setReload(count => count + 1)} />;
-  } else if (resource.days.length === 0) {
+  } else if (totals.revenue === 0) {
     content = <div className="empty"><h2>No sales in these days</h2><p>Orders that customers place show up here.</p></div>;
   } else {
-    const totals = sumTotals(resource.days);
     const margin = totals.revenue > 0 ? Math.round((totals.profit / totals.revenue) * 100) : 0;
     content = <>
       <div className="stats">
@@ -127,7 +128,7 @@ export function RevenuePage() {
         </ul>
         <div className="chart-scroll"><RevenueChart days={resource.days} /></div>
       </figure>
-      <div className="toolbar"><h2>Daily figures</h2></div>
+      <div className="toolbar"><h2>Days with sales</h2></div>
       <div className="table-wrap">
         <table className="data-table">
           <thead><tr>
@@ -135,8 +136,9 @@ export function RevenuePage() {
             <th scope="col" className="number">Cost</th><th scope="col" className="number">Profit or loss</th>
           </tr></thead>
           <tbody>
+            {/* the chart has every day, the table leaves out the days that are only zeros */}
             {/* T00:00:00 reads the day in the browser's time zone, so it is not shown as the day before */}
-            {resource.days.map(day => <tr key={day.date}>
+            {resource.days.filter(day => day.revenue > 0).map(day => <tr key={day.date}>
               <th scope="row">{formatDate(`${day.date}T00:00:00`)}</th>
               <td className="number">{money(day.revenue)}</td>
               <td className="number">{money(day.cost)}</td>
@@ -153,10 +155,10 @@ export function RevenuePage() {
     <div className="catalog-heading">
       <div>
         <h1 id="revenue-title">Revenue and profit</h1>
-        <p>Money from the orders of the chosen days. When a card has no cost entered, its cost is half of the sale price.</p>
+        <p>Money from the orders of the chosen days, cancelled orders are not counted. When a card has no cost entered, its cost is half of the sale price.</p>
       </div>
     </div>
-    <DateRangeForm range={range} onChange={setRange} submitLabel="Show revenue" />
+    <DateRangeForm range={range} onChange={setRange} submitLabel="Show revenue" maxDays={MAX_REVENUE_DAYS} />
     {content}
   </section>;
 }

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { Loading, RequestError } from '../components/RequestState.jsx';
 import { money } from '../state/cart.js';
-import { loadCatalog } from '../state/catalog.js';
+import { loadCatalog, useCatalog } from '../state/catalog.js';
 import { formatDate } from '../state/orders.js';
 import { loadReturns, returnStatusLabels, reviewReturn } from '../state/sales-api.js';
 import { useShop } from '../state/ShopContext.jsx';
@@ -20,9 +20,10 @@ function emptyTitle(status) {
 // Sales manager screen for the returns customers asked for (Req. 16).
 export function ReturnsPage() {
   const { user, authStatus, authorizedRequest } = useShop();
+  // the API only sends the product ID of a return, the card name comes from the shop
+  const { cards } = useCatalog();
   const [status, setStatus] = useState('requested');
-  const [page, setPage] = useState(1);
-  const [resource, setResource] = useState({ status: 'loading', returns: [], totalPages: 1 });
+  const [resource, setResource] = useState({ status: 'loading', returns: [] });
   const [reload, setReload] = useState(0);
   // id of the return request that is being decided right now
   const [updating, setUpdating] = useState(null);
@@ -33,29 +34,30 @@ export function ReturnsPage() {
   useEffect(() => {
     if (!isSalesManager || authStatus !== 'ready') return;
     const controller = new AbortController();
-    setResource({ status: 'loading', returns: [], totalPages: 1 });
-    loadReturns(authorizedRequest, { status, page }, controller.signal)
-      .then(result => { if (!controller.signal.aborted) setResource({ status: 'ready', ...result }); })
-      .catch(err => { if (!controller.signal.aborted) setResource({ status: 'error', returns: [], totalPages: 1, error: err.message }); });
+    setResource({ status: 'loading', returns: [] });
+    loadReturns(authorizedRequest, controller.signal)
+      .then(returns => { if (!controller.signal.aborted) setResource({ status: 'ready', returns }); })
+      .catch(err => { if (!controller.signal.aborted) setResource({ status: 'error', returns: [], error: err.message }); });
     return () => controller.abort();
-  }, [isSalesManager, user?.id, authStatus, authorizedRequest, status, page, reload]);
+  }, [isSalesManager, user?.id, authStatus, authorizedRequest, reload]);
 
-  function changeFilter(value) {
-    setStatus(value);
-    setPage(1);
+  // a card that was taken off sale is not in the shop any more, then only its ID is known
+  function cardName(productId) {
+    return cards.find(card => card.id === productId)?.name ?? `Card #${productId}`;
   }
 
   // approving refunds the price the customer paid and puts the cards back in stock
-  async function decide(item, decision) {
-    const question = decision === 'approved'
-      ? `Approve return #${item.id}? ${item.customerName} gets ${money(item.refund)} back and ${item.quantity} × ${item.productName} goes back into stock. Only do this after the card has arrived.`
-      : `Reject return #${item.id} (${item.quantity} × ${item.productName})?`;
+  async function decide(item, action) {
+    const name = cardName(item.productId);
+    const question = action === 'approve'
+      ? `Approve return #${item.id}? ${item.customerName} gets ${money(item.refund)} back and ${item.quantity} × ${name} goes back into stock. Only do this after the card has arrived.`
+      : `Reject return #${item.id} (${item.quantity} × ${name})?`;
     if (!window.confirm(question)) return;
     setUpdating(item.id);
     setMessage('');
     setError('');
     try {
-      const newStatus = await reviewReturn(authorizedRequest, item.id, decision);
+      const newStatus = await reviewReturn(authorizedRequest, item.id, action);
       setResource(current => ({
         ...current,
         returns: current.returns.map(row => (row.id === item.id ? { ...row, status: newStatus } : row)),
@@ -82,12 +84,15 @@ export function ReturnsPage() {
     {!user && <Link className="secondary" to="/sign-in" state={{ from: '/returns' }}>Sign in</Link>}
   </section>;
 
+  // the API sends every request (newest first), the filter buttons only choose which ones are shown
+  const shown = status === 'all' ? resource.returns : resource.returns.filter(item => item.status === status);
+
   let list;
   if (resource.status === 'loading') {
     list = <Loading>Loading return requests...</Loading>;
   } else if (resource.status === 'error') {
     list = <RequestError message={`Return requests could not be loaded. ${resource.error}`} onRetry={() => setReload(count => count + 1)} />;
-  } else if (resource.returns.length === 0) {
+  } else if (shown.length === 0) {
     list = <div className="empty">
       <h2>{emptyTitle(status)}</h2>
       <p>Customers can return delivered cards within 30 days.</p>
@@ -101,21 +106,21 @@ export function ReturnsPage() {
           <th scope="col">Reason</th><th scope="col">Status</th><th scope="col">Action</th>
         </tr></thead>
         <tbody>
-          {resource.returns.map(item => <tr key={item.id}>
+          {shown.map(item => <tr key={item.id}>
             <th scope="row">#{item.id}</th>
             <td>{formatDate(item.requestedAt)}</td>
             <td>#{item.orderId}</td>
             <td>{item.customerName}<small className="id-note">ID {item.customerId}</small></td>
-            <td>{item.productName}<small className="id-note">ID {item.productId}</small></td>
+            <td>{cardName(item.productId)}<small className="id-note">ID {item.productId}</small></td>
             <td className="number">{item.quantity}</td>
             <td className="number">{money(item.refund)}</td>
             <td className="reason-cell">{item.reason || 'No reason given'}</td>
             <td><span className={`status ${item.status}`}>{returnStatusLabels[item.status]}</span></td>
             <td>{item.status === 'requested' && <div className="row-actions">
-              <button className="small-button" type="button" disabled={updating === item.id} onClick={() => decide(item, 'approved')}
-                aria-label={`Approve refund: return #${item.id}, ${item.productName}`}>Approve refund</button>
-              <button className="small-button danger" type="button" disabled={updating === item.id} onClick={() => decide(item, 'rejected')}
-                aria-label={`Reject: return #${item.id}, ${item.productName}`}>Reject</button>
+              <button className="small-button" type="button" disabled={updating === item.id} onClick={() => decide(item, 'approve')}
+                aria-label={`Approve refund: return #${item.id}, ${cardName(item.productId)}`}>Approve refund</button>
+              <button className="small-button danger" type="button" disabled={updating === item.id} onClick={() => decide(item, 'reject')}
+                aria-label={`Reject: return #${item.id}, ${cardName(item.productId)}`}>Reject</button>
             </div>}</td>
           </tr>)}
         </tbody>
@@ -133,7 +138,7 @@ export function ReturnsPage() {
     </div>
     <div className="page-tools">
       <div className="filters" role="group" aria-label="Return status">
-        {statusFilters.map(value => <button type="button" key={value} aria-pressed={status === value} onClick={() => changeFilter(value)}>
+        {statusFilters.map(value => <button type="button" key={value} aria-pressed={status === value} onClick={() => setStatus(value)}>
           {value === 'all' ? 'All' : returnStatusLabels[value]}
         </button>)}
       </div>
@@ -141,10 +146,5 @@ export function ReturnsPage() {
     <p className="save-message" role="status">{message}</p>
     {error && <p className="account-error" role="alert">{error}</p>}
     {list}
-    {resource.status === 'ready' && resource.totalPages > 1 && <div className="pager">
-      <button className="secondary" type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
-      <span>Page {page} of {resource.totalPages}</span>
-      <button className="secondary" type="button" disabled={page >= resource.totalPages} onClick={() => setPage(page + 1)}>Next</button>
-    </div>}
   </section>;
 }
