@@ -9,8 +9,12 @@ import { CheckoutPage } from './pages/CheckoutPage.jsx';
 import { DeliveriesPage } from './pages/DeliveriesPage.jsx';
 import { ManagePage } from './pages/ManagePage.jsx';
 import { OrdersPage } from './pages/OrdersPage.jsx';
+import { ReturnsPage } from './pages/ReturnsPage.jsx';
+import { RevenuePage } from './pages/RevenuePage.jsx';
+import { SalesPage } from './pages/SalesPage.jsx';
 import { useShop } from './state/ShopContext.jsx';
 import { BagStatus } from './components/BagStatus.jsx';
+import { StaffNav } from './components/StaffNav.jsx';
 
 export function App() {
   const location = useLocation();
@@ -28,6 +32,7 @@ export function App() {
   return <>
     <a className="skip" href="#main">Skip to content</a>
     <Header onOpenBag={() => setBagOpen(true)} />
+    <StaffNav />
     <main className="shell" id="main">
       {sessionError && <p className="account-error" role="status">{sessionError}</p>}
       <BagStatus />
@@ -39,6 +44,9 @@ export function App() {
         <Route path="/orders" element={<OrdersPage />} />
         <Route path="/manage" element={<ManagePage />} />
         <Route path="/deliveries" element={<DeliveriesPage />} />
+        <Route path="/sales" element={<SalesPage />} />
+        <Route path="/returns" element={<ReturnsPage />} />
+        <Route path="/revenue" element={<RevenuePage />} />
         <Route path="*" element={<section className="account"><h1>Page not found</h1><Link className="back-link" to="/">Back to shop</Link></section>} />
       </Routes>
     </main>

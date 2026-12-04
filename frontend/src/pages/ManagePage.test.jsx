@@ -40,7 +40,8 @@ test('the product list comes from the products API with the manager token', asyn
   const call = api.calls.find(call => call.path === '/api/products/manage');
   expect(call.url).toContain('status=all');
   expect(call.options.headers.Authorization).toBe('Bearer token:7');
-  expect(screen.getByRole('link', { name: 'Delivery list' }).getAttribute('href')).toBe('/deliveries');
+  // the staff bar has the same link, this one is on the page itself
+  expect(within(screen.getByRole('main')).getByRole('link', { name: 'Delivery list' }).getAttribute('href')).toBe('/deliveries');
 });
 
 test('a new product is checked, sent to the API and added to the list', async () => {
