@@ -26,6 +26,8 @@ describe('GET /api/products', () => {
       rarity: expect.any(String),
       condition: expect.any(String),
       price: expect.any(Number),
+      discountPercent: 0,
+      discountedPrice: expect.any(Number),
       stockQuantity: expect.any(Number),
       inStock: expect.any(Boolean),
       warrantyStatus: expect.any(String),

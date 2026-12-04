@@ -28,6 +28,14 @@ const MANAGER_ROUTES = [
   // Deliveries and order status (Sprint 5)
   ['get', '/api/deliveries', [PM]],
   ['patch', '/api/orders/1/status', [PM]],
+  // Review moderation (Can's routes, added to these tests in Sprint 6)
+  ['get', '/api/reviews/moderation/pending', [PM]],
+  ['patch', '/api/reviews/1/moderate', [PM]],
+  // Discounts and invoices (Sprint 6)
+  ['patch', '/api/products/1/discount', [SM]],
+  ['get', '/api/invoices?from=2026-12-01&to=2026-12-31', [SM, PM]],
+  ['get', '/api/invoices/1', [SM, PM]],
+  ['get', '/api/invoices/1/pdf', [SM, PM]],
 ];
 
 // Every (route, role) pair, so each one shows up as its own test line.
