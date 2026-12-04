@@ -109,6 +109,13 @@ function createInMemoryCatalog() {
       return view(product);
     },
 
+    async setDiscount(id, discountPercent) {
+      const product = products.find((p) => p.id === id);
+      if (!product) return null;
+      product.discountPercent = discountPercent;
+      return view(product);
+    },
+
     async adjustStock(id, change) {
       const product = products.find((p) => p.id === id);
       if (!product) return null;

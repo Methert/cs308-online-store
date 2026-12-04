@@ -6,6 +6,8 @@ const { createInMemoryUserRepository } = require('./inMemoryUserRepository');
 const { createInMemoryCatalog } = require('./inMemoryCatalogRepositories');
 const { createInMemoryReviewRepository } = require('./inMemoryReviewRepository');
 const { createInMemoryDeliveryRepository } = require('./inMemoryDeliveryRepository');
+const { createInMemoryWishlistRepository } = require('./inMemoryWishlistRepository');
+const { createInMemoryInvoiceRepository } = require('./inMemoryInvoiceRepository');
 
 const TEST_SECRET = 'test-secret-that-is-definitely-longer-than-32-chars';
 
@@ -25,7 +27,7 @@ function buildTestConfig(overrides = {}) {
 
 const silentLogger = { error() {}, warn() {}, info() {}, log() {} };
 
-function createTestApp({ config: configOverrides, checkDatabase, logger } = {}) {
+function createTestApp({ config: configOverrides, checkDatabase, logger, invoiceDir } = {}) {
   const config = buildTestConfig(configOverrides);
   const userRepository = createInMemoryUserRepository();
   // Fake products and categories (tests/helpers/inMemoryCatalogRepositories.js).
@@ -33,6 +35,18 @@ function createTestApp({ config: configOverrides, checkDatabase, logger } = {}) 
   const reviewRepository = createInMemoryReviewRepository();
   // Fake orders for the delivery list and status update (inMemoryDeliveryRepository.js).
   const deliveries = createInMemoryDeliveryRepository();
+  // Fake wish lists and invoices (Sprint 6).
+  const wishlist = createInMemoryWishlistRepository({ catalog });
+  const invoices = createInMemoryInvoiceRepository();
+  // Fake discount emails: remembers who would have been emailed instead of sending mail.
+  const notifiedMails = [];
+  const discountNotifier = {
+    async notify({ users, product, discountPercent, newPrice }) {
+      for (const user of users)
+        notifiedMails.push({ to: user.email, product, discountPercent, newPrice });
+      return { emailsSent: users.length };
+    },
+  };
   const app = createApp({
     config,
     userRepository,
@@ -40,13 +54,29 @@ function createTestApp({ config: configOverrides, checkDatabase, logger } = {}) 
     categoryRepository: catalog.categoryRepository,
     reviewRepository,
     deliveryRepository: deliveries,
+    wishlistRepository: wishlist,
+    invoiceRepository: invoices,
+    discountNotifier,
+    invoiceDir,
     checkDatabase: checkDatabase ?? (async () => {}),
     logger: logger ?? silentLogger,
   });
   const tokenService = createTokenService(config.jwt);
   // "Authorization" header value for a user with this role, e.g. bearerFor('product_manager').
   const bearerFor = (role, id = 1) => `Bearer ${tokenService.sign({ id, role })}`;
-  return { app, config, userRepository, tokenService, catalog, reviewRepository, deliveries, bearerFor };
+  return {
+    app,
+    config,
+    userRepository,
+    tokenService,
+    catalog,
+    reviewRepository,
+    deliveries,
+    wishlist,
+    invoices,
+    notifiedMails,
+    bearerFor,
+  };
 }
 
 // Valid example data for the registration form. A test only writes the field it changes.

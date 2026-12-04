@@ -21,6 +21,8 @@ const { createInvoiceService } = require('../services/invoice.service');
 const { validateBody }      = require('../middleware/validateBody');
 const { parseId }           = require('../validators/common');
 const { placeOrderSchema, returnRequestSchema } = require('../validators/order.schemas');
+// The sales manager's discount (added by Berat, Sprint 6): the customer pays the discounted price.
+const { discountedPrice }   = require('../utils/pricing');
 
 // Same test cards the frontend checkout page declines (req. 15).
 const DECLINED_CARDS = {
@@ -70,17 +72,18 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
       where: { userId: req.user.id },
       include: {
         items: {
-          include: { product: { select: { id: true, name: true, price: true, stockQuantity: true } } },
+          include: { product: { select: { id: true, name: true, price: true, discountPercent: true, stockQuantity: true } } },
         },
       },
     });
 
     if (!cart?.items.length) throw new AppError(400, 'Cart is empty');
 
-    const totalPrice = cart.items.reduce(
-      (sum, item) => sum + Number(item.product.price) * item.quantity,
-      0,
-    );
+    // Price per card after the sales manager's discount (req. 11).
+    const unitPriceOf = (item) => discountedPrice(item.product.price, item.product.discountPercent);
+    const totalPrice = Math.round(
+      cart.items.reduce((sum, item) => sum + unitPriceOf(item) * item.quantity * 100, 0),
+    ) / 100;
 
     const order = await prisma.$transaction(async (tx) => {
       // Atomic conditional decrement: WHERE stock_quantity >= needed.
@@ -111,7 +114,7 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
             create: cart.items.map((item) => ({
               productId: item.product.id,
               quantity:  item.quantity,
-              unitPrice: item.product.price, // snapshot — never changed, used for refunds
+              unitPrice: unitPriceOf(item), // price paid after discount — never changed, used for refunds
             })),
           },
         },

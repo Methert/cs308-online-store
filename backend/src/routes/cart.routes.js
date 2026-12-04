@@ -53,7 +53,8 @@ function createCartRouter({ prisma, authenticate, optionalAuthenticate }) {
         items: {
           include: {
             product: {
-              select: { id: true, name: true, price: true, stockQuantity: true, imageUrl: true },
+              // discountPercent (added by Berat, Sprint 6) lets the bag show the discounted price.
+              select: { id: true, name: true, price: true, discountPercent: true, stockQuantity: true, imageUrl: true },
             },
           },
         },

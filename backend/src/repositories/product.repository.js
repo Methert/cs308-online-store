@@ -166,6 +166,18 @@ function createProductRepository(prisma) {
       return findById(id);
     },
 
+    // Sets the sales manager's discount (0 = no discount). The database CHECK keeps it 0..90.
+    // Returns null if there is no product with this id.
+    async setDiscount(id, discountPercent) {
+      try {
+        await prisma.product.update({ where: { id }, data: { discountPercent } });
+      } catch (err) {
+        if (err && err.code === 'P2025') return null;
+        throw err;
+      }
+      return findById(id);
+    },
+
     // Adds (change > 0) or removes (change < 0) copies in ONE database statement:
     //   UPDATE products SET stock_quantity = stock_quantity + change
     //   WHERE id = ? AND stock_quantity >= -change

@@ -27,6 +27,14 @@ const { createReviewRepository } = require('./repositories/review.repository');
 const { createDeliveryRepository } = require('./repositories/delivery.repository');
 const { createDeliveryService } = require('./services/delivery.service');
 const { createDeliveryRouter, createOrderStatusRouter } = require('./routes/deliveries.routes');
+const { createWishlistRepository } = require('./repositories/wishlist.repository');
+const { createWishlistService } = require('./services/wishlist.service');
+const { createWishlistRouter } = require('./routes/wishlist.routes');
+const { createDiscountService } = require('./services/discount.service');
+const { createDiscountNotifier } = require('./services/discountNotifier');
+const { createInvoiceRepository } = require('./repositories/invoice.repository');
+const { createInvoiceListService } = require('./services/invoiceList.service');
+const { createInvoiceRouter } = require('./routes/invoices.routes');
 const { ROLES } = require('./constants/roles');
 
 /**
@@ -38,6 +46,10 @@ const { ROLES } = require('./constants/roles');
  * @param {object} [options.productRepository]   default: built from prisma; tests pass a fake
  * @param {object} [options.categoryRepository]  default: built from prisma; tests pass a fake
  * @param {object} [options.deliveryRepository]  default: built from prisma; tests pass a fake
+ * @param {object} [options.wishlistRepository]  default: built from prisma; tests pass a fake
+ * @param {object} [options.invoiceRepository]   default: built from prisma; tests pass a fake
+ * @param {object} [options.discountNotifier]    emails wish-list users; tests pass a fake
+ * @param {string} [options.invoiceDir]          folder of the invoice PDFs; tests pass a temp one
  * @param {object} [options.logger]
  */
 function createApp({
@@ -49,6 +61,10 @@ function createApp({
   categoryRepository = prisma ? createCategoryRepository(prisma) : null,
   reviewRepository = prisma ? createReviewRepository(prisma) : null,
   deliveryRepository = prisma ? createDeliveryRepository(prisma) : null,
+  wishlistRepository = prisma ? createWishlistRepository(prisma) : null,
+  invoiceRepository = prisma ? createInvoiceRepository(prisma) : null,
+  discountNotifier,
+  invoiceDir,
   logger = console,
 }) {
   const app = express();
@@ -77,6 +93,16 @@ function createApp({
   const reviewService = createReviewService({ reviewRepository });
   const categoryService = createCategoryService({ categoryRepository });
   const deliveryService = createDeliveryService({ deliveryRepository });
+  const wishlistService = createWishlistService({ wishlistRepository, productRepository });
+  const discountService = createDiscountService({
+    productRepository,
+    wishlistRepository,
+    discountNotifier: discountNotifier ?? createDiscountNotifier({ logger }),
+  });
+  const invoiceListService = createInvoiceListService({
+    invoiceRepository,
+    ...(invoiceDir ? { invoiceDir } : {}),
+  });
 
   // Shared dependencies handed to the routers of the other team members.
   // See "Adding a module" in the README.
@@ -104,7 +130,9 @@ function createApp({
   app.use('/api/orders', createOrderStatusRouter({ ...deps, deliveryService }));
   app.use('/api/orders', createOrderRouter({ ...deps, config }));
   app.use('/api/deliveries', createDeliveryRouter({ ...deps, deliveryService }));
-  app.use('/api/products', createProductRouter({ ...deps, productService }));
+  app.use('/api/products', createProductRouter({ ...deps, productService, discountService }));
+  app.use('/api/wishlist', createWishlistRouter({ ...deps, wishlistService }));
+  app.use('/api/invoices', createInvoiceRouter({ ...deps, invoiceListService }));
   app.use('/api/categories', createCategoryRouter({ ...deps, productService, categoryService }));
   app.use('/api/reviews', createReviewRouter({ ...deps, reviewService }));
 
