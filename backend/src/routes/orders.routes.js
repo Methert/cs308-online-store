@@ -17,6 +17,7 @@ const express = require('express');
 const { AppError }          = require('../utils/AppError');
 const { ROLES }             = require('../constants/roles');
 const { createInvoiceService } = require('../services/invoice.service');
+const { createReturnService }  = require('../services/return.service');
 // Shared validation, same as every other route (added by Berat for consistent API errors).
 const { validateBody }      = require('../middleware/validateBody');
 const { parseId }           = require('../validators/common');
@@ -50,6 +51,7 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
   router.use(authenticate); // every order endpoint requires login
 
   const invoiceService = prisma ? createInvoiceService({ prisma }) : null;
+  const returnService  = prisma ? createReturnService({ prisma })  : null;
 
   // POST /api/orders  – place order from the logged-in user's cart (mock payment)
   // placeOrderSchema checks deliveryAddress, paymentInfo.cardHolder and paymentInfo.cardNumber
@@ -280,7 +282,17 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
       return created;
     });
 
-    // TODO: notify the sales manager by email (req. 16)
+    // Fire-and-forget: notify all sales managers of the new return request (req. 13).
+    if (returnService) {
+      const totalRefund = requests.reduce((sum, r) => sum + Number(r.refundAmount ?? 0), 0);
+      returnService.notifySalesManagers({
+        orderId: id,
+        userId:  req.user.id,
+        totalRefund,
+      }).catch((err) =>
+        console.error(`Return SM notification failed for order ${id}:`, err.message),
+      );
+    }
     res.status(202).json({
       data: {
         message: 'Return request received. The sales manager will review it shortly.',

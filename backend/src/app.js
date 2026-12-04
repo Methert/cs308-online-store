@@ -15,6 +15,8 @@ const { createAuthRouter } = require('./routes/auth.routes');
 const { createHealthRouter } = require('./routes/health.routes');
 const { createCartRouter } = require('./routes/cart.routes');
 const { createOrderRouter } = require('./routes/orders.routes');
+const { createRevenueRouter }  = require('./routes/revenue.routes');
+const { createReturnsRouter }  = require('./routes/returns.routes');
 const { createProductRouter } = require('./routes/products.routes');
 const { createCategoryRouter } = require('./routes/categories.routes');
 const { createProductService } = require('./services/product.service');
@@ -129,6 +131,8 @@ function createApp({
   // The product manager's status route must come before Kerem's order router (see the file).
   app.use('/api/orders', createOrderStatusRouter({ ...deps, deliveryService }));
   app.use('/api/orders', createOrderRouter({ ...deps, config }));
+  app.use('/api/revenue', createRevenueRouter(deps));
+  app.use('/api/returns', createReturnsRouter(deps));
   app.use('/api/deliveries', createDeliveryRouter({ ...deps, deliveryService }));
   app.use('/api/products', createProductRouter({ ...deps, productService, discountService }));
   app.use('/api/wishlist', createWishlistRouter({ ...deps, wishlistService }));
