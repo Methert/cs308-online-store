@@ -38,6 +38,16 @@ function createInMemoryUserRepository() {
       users.push(user);
       return { ...user };
     },
+
+    async update(id, data) {
+      const user = users.find((u) => u.id === id);
+      if (!user) throw new AppError(401, 'User no longer exists');
+      if (data.email !== undefined && users.some((u) => u.email === data.email && u.id !== id)) {
+        throw new AppError(409, 'Email is already registered');
+      }
+      Object.assign(user, data, { updatedAt: new Date() });
+      return { ...user };
+    },
   };
 }
 

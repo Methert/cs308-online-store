@@ -18,6 +18,12 @@ const { AppError }          = require('../utils/AppError');
 const { ROLES }             = require('../constants/roles');
 const { createInvoiceService } = require('../services/invoice.service');
 const { createReturnService }  = require('../services/return.service');
+// Shared validation, same as every other route (added by Berat for consistent API errors).
+const { validateBody }      = require('../middleware/validateBody');
+const { parseId }           = require('../validators/common');
+const { placeOrderSchema, returnRequestSchema } = require('../validators/order.schemas');
+// The sales manager's discount (added by Berat, Sprint 6): the customer pays the discounted price.
+const { discountedPrice }   = require('../utils/pricing');
 
 // Same test cards the frontend checkout page declines (req. 15).
 const DECLINED_CARDS = {
@@ -35,10 +41,9 @@ const ORDER_INCLUDE = {
   },
 };
 
+// Same id rule as every other route: "abc", "1e3" and ids too large for the database give 400.
 function parseOrderId(raw) {
-  const id = Number(raw);
-  if (!Number.isInteger(id) || id <= 0) throw new AppError(400, 'Invalid order ID');
-  return id;
+  return parseId(raw, 'Order id');
 }
 
 function createOrderRouter({ prisma, authenticate, requireRole, config }) {
@@ -49,15 +54,13 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
   const returnService  = prisma ? createReturnService({ prisma })  : null;
 
   // POST /api/orders  – place order from the logged-in user's cart (mock payment)
-  router.post('/', async (req, res) => {
+  // placeOrderSchema checks deliveryAddress, paymentInfo.cardHolder and paymentInfo.cardNumber
+  // (spaces already removed) before the code below runs.
+  router.post('/', validateBody(placeOrderSchema), async (req, res) => {
     const { deliveryAddress, paymentInfo } = req.body;
-    if (!deliveryAddress) throw new AppError(400, 'deliveryAddress is required');
-    if (!paymentInfo)     throw new AppError(400, 'paymentInfo is required');
 
-    // Extract and validate card fields for the Payment record (req. 17).
-    if (!paymentInfo.cardHolder) throw new AppError(400, 'paymentInfo.cardHolder is required');
-    const rawCard = String(paymentInfo.cardNumber ?? '').replace(/\s/g, '');
-    if (rawCard.length < 4)      throw new AppError(400, 'paymentInfo.cardNumber is required');
+    // Card fields for the Payment record (req. 17).
+    const rawCard   = paymentInfo.cardNumber;
     const cardLast4 = rawCard.slice(-4);
 
     // Mock bank: same test cards as the frontend checkout page (req. 15).
@@ -71,17 +74,18 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
       where: { userId: req.user.id },
       include: {
         items: {
-          include: { product: { select: { id: true, name: true, price: true, stockQuantity: true } } },
+          include: { product: { select: { id: true, name: true, price: true, discountPercent: true, stockQuantity: true } } },
         },
       },
     });
 
     if (!cart?.items.length) throw new AppError(400, 'Cart is empty');
 
-    const totalPrice = cart.items.reduce(
-      (sum, item) => sum + Number(item.product.price) * item.quantity,
-      0,
-    );
+    // Price per card after the sales manager's discount (req. 11).
+    const unitPriceOf = (item) => discountedPrice(item.product.price, item.product.discountPercent);
+    const totalPrice = Math.round(
+      cart.items.reduce((sum, item) => sum + unitPriceOf(item) * item.quantity * 100, 0),
+    ) / 100;
 
     const order = await prisma.$transaction(async (tx) => {
       // Atomic conditional decrement: WHERE stock_quantity >= needed.
@@ -112,7 +116,7 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
             create: cart.items.map((item) => ({
               productId: item.product.id,
               quantity:  item.quantity,
-              unitPrice: item.product.price, // snapshot — never changed, used for refunds
+              unitPrice: unitPriceOf(item), // price paid after discount — never changed, used for refunds
             })),
           },
         },
@@ -211,9 +215,9 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
   // POST /api/orders/:id/return  – within 30 days of delivery (req. 16)
   // Creates one return_requests row per order item (quantity × unit price = refund amount).
   // The sales manager reviews each request and approves the refund separately.
-  router.post('/:id/return', async (req, res) => {
+  router.post('/:id/return', validateBody(returnRequestSchema), async (req, res) => {
     const id     = parseOrderId(req.params.id);
-    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() || null : null;
+    const reason = req.body.reason || null;
 
     const order = await prisma.order.findUnique({ where: { id } });
     if (!order || order.userId !== req.user.id) throw new AppError(404, 'Order not found');
@@ -224,23 +228,63 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
       throw new AppError(409, 'Return window of 30 days has passed');
     }
 
-    const items = await prisma.orderItem.findMany({ where: { orderId: id } });
+    const requests = await prisma.$transaction(async (tx) => {
+      // Lock this order's lines so two return requests for the same cards cannot both pass the
+      // "not more than was bought" check below.
+      await tx.$queryRaw`SELECT id FROM order_items WHERE order_id = ${id} FOR UPDATE`;
+      const lines = await tx.orderItem.findMany({
+        where:   { orderId: id },
+        include: { returnRequests: { where: { status: { in: ['requested', 'approved'] } } } },
+      });
+      // How many cards of each line can still be returned.
+      const returnable = new Map(
+        lines.map((line) => [
+          line.id,
+          { line, left: line.quantity - line.returnRequests.reduce((sum, r) => sum + r.quantity, 0) },
+        ]),
+      );
 
-    let totalRefund = 0;
-    for (const item of items) {
-      const refundAmount = Number(item.unitPrice) * item.quantity;
-      totalRefund += refundAmount;
-      await prisma.$executeRaw`
-        INSERT INTO return_requests
-          (order_item_id, user_id, quantity, reason, status, refund_amount, created_at)
-        VALUES
-          (${item.id}, ${req.user.id}, ${item.quantity}, ${reason},
-           'requested'::return_status, ${refundAmount}, NOW())
-      `;
-    }
+      // Selective return: the lines and quantities the customer chose, or everything left.
+      const wanted = req.body.items
+        ?? [...returnable.values()]
+          .filter(({ left }) => left > 0)
+          .map(({ line, left }) => ({ orderItemId: line.id, quantity: left }));
+      if (wanted.length === 0) {
+        throw new AppError(409, 'Every card on this order is already being returned');
+      }
+
+      const seen = new Set();
+      for (const { orderItemId, quantity } of wanted) {
+        const entry = returnable.get(orderItemId);
+        if (!entry) throw new AppError(400, `Order item ${orderItemId} is not on this order`);
+        if (seen.has(orderItemId)) throw new AppError(400, `Order item ${orderItemId} is listed twice`);
+        seen.add(orderItemId);
+        if (quantity > entry.left) {
+          throw new AppError(409, `Only ${entry.left} of order item ${orderItemId} can still be returned`);
+        }
+      }
+
+      const created = [];
+      for (const { orderItemId, quantity } of wanted) {
+        created.push(
+          await tx.returnRequest.create({
+            data: {
+              orderItemId,
+              userId: req.user.id,
+              quantity,
+              reason,
+              // The price actually paid, so later price changes or discounts do not matter.
+              refundAmount: Number(returnable.get(orderItemId).line.unitPrice) * quantity,
+            },
+          }),
+        );
+      }
+      return created;
+    });
 
     // Fire-and-forget: notify all sales managers of the new return request (req. 13).
     if (returnService) {
+      const totalRefund = requests.reduce((sum, r) => sum + Number(r.refundAmount ?? 0), 0);
       returnService.notifySalesManagers({
         orderId: id,
         userId:  req.user.id,
@@ -249,9 +293,11 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
         console.error(`Return SM notification failed for order ${id}:`, err.message),
       );
     }
-
     res.status(202).json({
-      data: { message: 'Return request received. The sales manager will review it shortly.' },
+      data: {
+        message: 'Return request received. The sales manager will review it shortly.',
+        returnRequests: requests,
+      },
     });
   });
 

@@ -72,7 +72,26 @@ function createAuthService({ userRepository, tokenService, saltRounds = 10 }) {
     return toPublicUser(user);
   }
 
-  return { register, login, getCurrentUser };
+  // Profile page: change name, email, tax ID or home address (requirement 14).
+  // The token keeps working, because it only holds the user's id and role, which never change here.
+  async function updateProfile(userId, changes) {
+    const user = await userRepository.findById(userId);
+    if (!user) {
+      throw new AppError(401, 'User no longer exists');
+    }
+
+    if (changes.email !== undefined && changes.email !== user.email) {
+      const other = await userRepository.findByEmail(changes.email);
+      if (other && other.id !== userId) {
+        throw new AppError(409, 'Email is already registered');
+      }
+    }
+
+    const updated = await userRepository.update(userId, changes);
+    return toPublicUser(updated);
+  }
+
+  return { register, login, getCurrentUser, updateProfile };
 }
 
 module.exports = { createAuthService, toPublicUser };
