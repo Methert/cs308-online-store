@@ -8,6 +8,7 @@ import { fromServerProduct, toServerProduct } from '../state/products-api.js';
 import './pages.css';
 import { useShop } from '../state/ShopContext.jsx';
 import { Loading, RequestError } from '../components/RequestState.jsx';
+import { CommentModeration } from '../components/CommentModeration.jsx';
 
 const statusClass = { 'In stock': 'ok', 'Low stock': 'low', 'Out of stock': 'out' };
 
@@ -154,6 +155,7 @@ export function ManagePage() {
     <div className="filters tabs" role="group" aria-label="Management section">
       <button type="button" aria-pressed={tab === 'products'} onClick={() => setTab('products')}>Products</button>
       <button type="button" aria-pressed={tab === 'stock'} onClick={() => setTab('stock')}>Stock</button>
+      <button type="button" aria-pressed={tab === 'comments'} onClick={() => setTab('comments')}>Comments</button>
     </div>
     <p className="save-message" role="status">{message}</p>
     {error && <p className="account-error" role="alert">{error}</p>}
@@ -234,6 +236,15 @@ export function ManagePage() {
           </table>
         </div>}
     </>}
+
+    {tab === 'comments' && (
+  <CommentModeration
+    onNotify={(text) => { setError(''); setMessage(text); }}
+    onError={(text) => { setMessage(''); setError(text); }}
+  />
+  )}
+
+    
 
     {editing && <ProductForm key={editing === 'new' ? 'new' : editing.id} product={editing === 'new' ? null : editing}
       products={products} categories={categories} onSave={saveProduct} onClose={() => setEditing(null)} />}
