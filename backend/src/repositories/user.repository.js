@@ -30,6 +30,22 @@ function createUserRepository(prisma) {
         throw err;
       }
     },
+
+    // Profile update. The UNIQUE index on email also covers two users taking the same new
+    // email at the same moment.
+    async update(id, data) {
+      try {
+        return await prisma.user.update({ where: { id }, data });
+      } catch (err) {
+        if (err && err.code === UNIQUE_CONSTRAINT_FAILED) {
+          throw new AppError(409, 'Email is already registered');
+        }
+        if (err && err.code === 'P2025') {
+          throw new AppError(401, 'User no longer exists');
+        }
+        throw err;
+      }
+    },
   };
 }
 
