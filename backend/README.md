@@ -2,7 +2,7 @@
 
 Node.js backend for the CS 308 online store. The database is Supabase (PostgreSQL), accessed through [Prisma](https://www.prisma.io) 7. The API uses Express 5.
 
-Ready so far: project skeleton, database connection, authentication (`/api/auth/*`), role checks, cart and orders (`/api/cart`, `/api/orders`), products and categories (`/api/products`, `/api/categories`), deliveries and order status (`/api/deliveries`, `PATCH /api/orders/:id/status`), 400+ unit tests.
+Ready so far: project skeleton, database connection, authentication (`/api/auth/*`), role checks, cart and orders (`/api/cart`, `/api/orders`), products and categories (`/api/products`, `/api/categories`), deliveries and order status (`/api/deliveries`, `PATCH /api/orders/:id/status`), profile update (`PATCH /api/auth/me`), wish list (`/api/wishlist`), discounts (`PATCH /api/products/:id/discount`), invoice list (`/api/invoices`), 550+ unit tests.
 
 ## Requirements
 
@@ -70,12 +70,12 @@ The seed also adds 3 card sets as categories (Base Set, 151, Crown Zenith) and 9
 
 The demo customer gets four orders, each with a payment and an invoice, so every step can be shown without placing orders first:
 
-| Bank reference | Status     | Placed      | Shows                                                         |
-| -------------- | ---------- | ----------- | ------------------------------------------------------------- |
-| `SEED-1`       | delivered  | 10 days ago | reviews, and a return inside the 30-day window                |
-| `SEED-2`       | delivered  | 45 days ago | reviews; a return is refused because 30 days have passed      |
-| `SEED-3`       | in_transit | 3 days ago  | an open row on the delivery list                              |
-| `SEED-4`       | processing | 1 day ago   | cancelling an order                                           |
+| Bank reference | Status     | Placed      | Shows                                                    |
+| -------------- | ---------- | ----------- | -------------------------------------------------------- |
+| `SEED-1`       | delivered  | 10 days ago | reviews, and a return inside the 30-day window           |
+| `SEED-2`       | delivered  | 45 days ago | reviews; a return is refused because 30 days have passed |
+| `SEED-3`       | in_transit | 3 days ago  | an open row on the delivery list                         |
+| `SEED-4`       | processing | 1 day ago   | cancelling an order                                      |
 
 They use the first five in-stock cards by stock code and do not lower stock. Running the seed again skips orders that already exist. The code is in `prisma/seed-orders.js`.
 
@@ -98,7 +98,7 @@ The schema is in [prisma/schema.prisma](prisma/schema.prisma) and is owned by Ah
 
 - `products.discount_percent`: whole percent from 0 (no discount) to 90, set by the sales manager (requirement 11).
 - The customer pays `round(price × (100 − discount_percent) / 100, 2)`. When an order is placed, store that discounted price in `order_items.unit_price`: refunds (requirement 16) and revenue use it.
-- Telling wish-list users about a new discount is done by the discount API: `wish_list_items` has the users for each card.
+- Telling wish-list users about a new discount is done by the discount API: `wish_list_items` has the users for each card. See "Discount API" below.
 
 ### Support chat tables
 
@@ -122,22 +122,22 @@ Do not use `npx prisma dev` for this: it runs every connection through one PGlit
 
 ## Scripts
 
-| Script                   | What it does                                                          |
-| ------------------------ | --------------------------------------------------------------------- |
-| `npm run dev`            | Starts the API with auto-restart                                      |
-| `npm start`              | Starts the API                                                        |
-| `npm test`               | Runs all unit tests (no database needed)                              |
-| `npm run test:coverage`  | Tests plus a coverage report                                          |
-| `npm run test:db`        | Checks the database rules on an in-memory PostgreSQL (no setup)       |
-| `npm run test:concurrency` | Last-card race through the real order API (needs a local PostgreSQL) |
-| `npm run setup`          | Creates `.env` if it does not exist                                   |
-| `npm run db:local`       | Starts the local development database                                 |
-| `npm run db:migrate`     | Applies pending migrations (`prisma migrate deploy`)                  |
-| `npm run db:migrate:dev` | Creates and applies a new migration on the dev database               |
-| `npm run db:generate`    | Generates the Prisma client into `generated/prisma` (also on install) |
-| `npm run db:seed`        | Creates or resets the demo accounts, catalog and orders               |
-| `npm run db:studio`      | Opens Prisma Studio to browse the data                                |
-| `npm run format`         | Formats the code with Prettier (run before committing)                |
+| Script                     | What it does                                                          |
+| -------------------------- | --------------------------------------------------------------------- |
+| `npm run dev`              | Starts the API with auto-restart                                      |
+| `npm start`                | Starts the API                                                        |
+| `npm test`                 | Runs all unit tests (no database needed)                              |
+| `npm run test:coverage`    | Tests plus a coverage report                                          |
+| `npm run test:db`          | Checks the database rules on an in-memory PostgreSQL (no setup)       |
+| `npm run test:concurrency` | Last-card race through the real order API (needs a local PostgreSQL)  |
+| `npm run setup`            | Creates `.env` if it does not exist                                   |
+| `npm run db:local`         | Starts the local development database                                 |
+| `npm run db:migrate`       | Applies pending migrations (`prisma migrate deploy`)                  |
+| `npm run db:migrate:dev`   | Creates and applies a new migration on the dev database               |
+| `npm run db:generate`      | Generates the Prisma client into `generated/prisma` (also on install) |
+| `npm run db:seed`          | Creates or resets the demo accounts, catalog and orders               |
+| `npm run db:studio`        | Opens Prisma Studio to browse the data                                |
+| `npm run format`           | Formats the code with Prettier (run before committing)                |
 
 ## Code layout
 
@@ -234,6 +234,17 @@ Body: `{ "email": "...", "password": "..." }`. Response **200**: same shape as r
 ### `GET /api/auth/me`
 
 Header `Authorization: Bearer <token>`. Response **200**: `{ "data": { "user": { ... } } }` for the profile page (name, email, home address).
+
+### `PATCH /api/auth/me` updates the profile
+
+Any of `name`, `email`, `taxId`, `homeAddress` (at least one), with the same rules as registering. Response **200**: `{ "data": { "user": { ... } } }`. The token keeps working.
+
+```json
+{ "name": "Ash K.", "homeAddress": "Pallet Town, Route 2, No: 7" }
+```
+
+- An email used by another account gives `409 "Email is already registered"`.
+- `role` and `password` are ignored here; sending only those gives `400`.
 
 There is no logout endpoint: tokens are not stored on the server, so the frontend just deletes the token.
 
@@ -405,6 +416,106 @@ An order only moves forward, one step at a time: `processing → in_transit → 
 | Unknown order                                 | `404 Order not found`                                        |
 
 The update is one `UPDATE ... WHERE id = ? AND status = ?`, so a status change and a customer's cancel can never both succeed.
+
+## Wish list API (customer)
+
+Requirement 14. Only customers have a wish list; staff get `403`.
+
+| Method and URL                    | What                                                      |
+| --------------------------------- | --------------------------------------------------------- |
+| `GET /api/wishlist`               | My cards, newest first (removed products are left out)    |
+| `POST /api/wishlist`              | `{ "productId": 5 }`: `201` added, `200` if already there |
+| `DELETE /api/wishlist/:productId` | Remove a card: `204` (also when it was not on the list)   |
+
+```json
+{
+  "data": {
+    "items": [
+      {
+        "productId": 5,
+        "addedAt": "2026-12-04T10:00:00.000Z",
+        "product": {
+          "id": 5,
+          "name": "Pikachu",
+          "price": 22.5,
+          "discountPercent": 20,
+          "discountedPrice": 18,
+          "...": "same fields as GET /api/products"
+        }
+      }
+    ]
+  }
+}
+```
+
+A product that does not exist or was removed gives `404`. Sold-out cards can be added.
+
+## Discount API (sales manager)
+
+Requirement 11. `PATCH /api/products/:id/discount` with `{ "discountPercent": 20 }` (a whole number from 0 to 90; 0 removes the discount). Only `sales_manager`.
+
+```json
+{
+  "data": {
+    "product": {
+      "id": 5,
+      "price": 22.5,
+      "discountPercent": 20,
+      "discountedPrice": 18,
+      "...": "..."
+    },
+    "notification": { "usersNotified": 2, "emailsSent": 2 }
+  }
+}
+```
+
+- Every product answer (`/api/products`, `/api/products/:id`, wish list, `/manage`) has `discountPercent` and `discountedPrice` (what the customer pays; equal to `price` without a discount). `GET /api/cart` items also have `product.discountPercent`.
+- **Checkout charges `discountedPrice`.** It is stored as `order_items.unit_price`, so invoices and refunds use the price actually paid.
+- When the discount goes **up**, every customer with the card on their wish list gets an email with the old and new price. The same or a lower value sends nothing. `usersNotified` is how many customers have it on their list; `emailsSent` is how many emails really went out (`0` when SMTP is not set up).
+- Emails use the same settings as the invoice email: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`. Without `SMTP_HOST` nothing is sent. One failed email does not stop the others or the discount.
+- A removed product gives `409`; an unknown one `404`. The product manager cannot set discounts.
+
+## Invoice list API (sales and product managers)
+
+Requirements 11 and 12: view, print or save the invoices of a date range.
+
+| Method and URL                                    | What                                                |
+| ------------------------------------------------- | --------------------------------------------------- |
+| `GET /api/invoices?from=2026-12-01&to=2026-12-31` | Invoices of the range, newest first, with a summary |
+| `GET /api/invoices/:id`                           | One invoice with its cards                          |
+| `GET /api/invoices/:id/pdf`                       | The PDF to open and print; `?download=1` to save it |
+
+`from` and `to` are required, in `YYYY-MM-DD` form, and **both days are included** (UTC). `page` and `limit` (1–100, default 20) work as everywhere else.
+
+```json
+{
+  "data": {
+    "invoices": [
+      {
+        "id": 37,
+        "invoiceNumber": "INV-20261203-000087",
+        "orderId": 87,
+        "orderStatus": "processing",
+        "customer": {
+          "id": 1,
+          "name": "Demo Customer",
+          "email": "customer@pokeshop.test",
+          "taxId": "12345678901"
+        },
+        "totalPrice": 36,
+        "emailed": false,
+        "emailedAt": null,
+        "createdAt": "2026-12-03T09:12:00.000Z",
+        "pdfUrl": "/api/invoices/37/pdf"
+      }
+    ],
+    "summary": { "count": 1, "totalAmount": 36 },
+    "pagination": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
+  }
+}
+```
+
+`summary` covers the whole range, not only the current page. The PDF needs the `Authorization` header, so the frontend downloads it with `fetch` and opens the blob. `pdfUrl` is `null` while the PDF is still being made; a missing file gives `404`.
 
 ## Adding a module (cart, products, reviews, ...)
 

@@ -229,3 +229,84 @@ Content-Type: application/json
 {
   "decision": "approved"
 }
+
+### ---------------------------------------------------------------------------
+### Sprint 6: profile, wish list, discounts, invoices (after npm run db:seed)
+### ---------------------------------------------------------------------------
+
+### Log in as the demo customer
+# @name customerLogin
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "customer@pokeshop.test",
+  "password": "Customer123"
+}
+
+### Profile page: change name and home address
+PATCH {{base}}/auth/me
+Authorization: Bearer {{customerLogin.response.body.data.token}}
+Content-Type: application/json
+
+{
+  "name": "Demo Customer",
+  "homeAddress": "Orta Mahalle, Universite Cd. No:27, Tuzla, Istanbul"
+}
+
+### Add card 1 to my wish list (201, or 200 if it is already there)
+POST {{base}}/wishlist
+Authorization: Bearer {{customerLogin.response.body.data.token}}
+Content-Type: application/json
+
+{
+  "productId": 1
+}
+
+### My wish list
+GET {{base}}/wishlist
+Authorization: Bearer {{customerLogin.response.body.data.token}}
+
+### Remove card 1 from my wish list
+DELETE {{base}}/wishlist/1
+Authorization: Bearer {{customerLogin.response.body.data.token}}
+
+### Log in as the sales manager
+# @name salesLogin
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "sales@pokeshop.test",
+  "password": "Manager123"
+}
+
+### 20% off card 1 (emails everyone who has it on their wish list)
+PATCH {{base}}/products/1/discount
+Authorization: Bearer {{salesLogin.response.body.data.token}}
+Content-Type: application/json
+
+{
+  "discountPercent": 20
+}
+
+### Remove the discount
+PATCH {{base}}/products/1/discount
+Authorization: Bearer {{salesLogin.response.body.data.token}}
+Content-Type: application/json
+
+{
+  "discountPercent": 0
+}
+
+### Invoices of December 2026 (both days included)
+GET {{base}}/invoices?from=2026-12-01&to=2026-12-31
+Authorization: Bearer {{salesLogin.response.body.data.token}}
+
+### One invoice with its cards
+GET {{base}}/invoices/1
+Authorization: Bearer {{salesLogin.response.body.data.token}}
+
+### The invoice PDF (add ?download=1 to save it)
+GET {{base}}/invoices/1/pdf
+Authorization: Bearer {{salesLogin.response.body.data.token}}
