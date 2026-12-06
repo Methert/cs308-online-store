@@ -2,6 +2,7 @@
 // Services use this object instead of Prisma directly, so tests can pass a fake in-memory one
 // (tests/helpers/inMemoryCatalogRepositories.js).
 const { AppError } = require('../utils/AppError');
+const { discountedPrice } = require('../utils/pricing');
 const { mapPrismaError } = require('./prismaErrors');
 
 // Every product is returned together with its card set (category).
@@ -11,12 +12,15 @@ const WITH_CATEGORY = {
 
 // Sort orders of the product list. The id at the end makes the order stable when two products
 // have the same price or name, so a product never shows up on two pages.
+// price_asc and price_desc are not here: they sort by the price after the discount (issue #51),
+// which is not a column, so listByDiscountedPrice below does them.
 const ORDER_BY = {
   name_asc: [{ name: 'asc' }, { id: 'asc' }],
-  price_asc: [{ price: 'asc' }, { id: 'asc' }],
-  price_desc: [{ price: 'desc' }, { id: 'asc' }],
   newest: [{ createdAt: 'desc' }, { id: 'desc' }],
 };
+
+// 1 = cheapest first, -1 = most expensive first.
+const PRICE_DIRECTION = { price_asc: 1, price_desc: -1 };
 
 // Prisma's "contains" turns the text into  ILIKE '%text%'  without escaping, so a search for
 // "%" or "_" would match every product. A backslash in front makes PostgreSQL read them
@@ -86,6 +90,31 @@ function createProductRepository(prisma) {
     return { items: withSoldCount(items, counts), total: rows.length };
   }
 
+  // Sorting by price must use the price the customer pays: price after the sales manager's
+  // discount (issue #51). The database has no such column, so, like popularity, the matching
+  // products are sorted here in JavaScript with the same formula the shop shows
+  // (utils/pricing.js). Equal prices keep the id order, so pages never overlap.
+  async function listByDiscountedPrice(where, skip, take, direction) {
+    const rows = await prisma.product.findMany({
+      where,
+      select: { id: true, price: true, discountPercent: true },
+    });
+    const ordered = rows
+      .map((row) => ({ id: row.id, paid: discountedPrice(row.price, row.discountPercent) }))
+      .sort((a, b) => direction * (a.paid - b.paid) || a.id - b.id)
+      .map((row) => row.id);
+    const pageIds = ordered.slice(skip, skip + take);
+
+    const products = await prisma.product.findMany({
+      where: { id: { in: pageIds } },
+      include: WITH_CATEGORY,
+    });
+    const byId = new Map(products.map((product) => [product.id, product]));
+    const items = pageIds.map((id) => byId.get(id)).filter(Boolean);
+    const counts = await soldCounts(pageIds);
+    return { items: withSoldCount(items, counts), total: rows.length };
+  }
+
   // Returns null if there is no product with this id.
   async function findById(id) {
     const product = await prisma.product.findUnique({ where: { id }, include: WITH_CATEGORY });
@@ -103,6 +132,9 @@ function createProductRepository(prisma) {
     async list({ q, categoryId, status, sort = 'name_asc', skip = 0, take = 20 }) {
       const where = buildProductWhere({ q, categoryId, status });
       if (sort === 'popularity') return listByPopularity(where, skip, take);
+      if (PRICE_DIRECTION[sort]) {
+        return listByDiscountedPrice(where, skip, take, PRICE_DIRECTION[sort]);
+      }
 
       const orderBy = ORDER_BY[sort];
       if (!orderBy) throw new Error(`Unknown sort: ${sort}`);
