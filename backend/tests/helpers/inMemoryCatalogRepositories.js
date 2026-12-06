@@ -2,11 +2,15 @@
 // They behave like src/repositories/product.repository.js and category.repository.js, so the
 // route and service tests run without a database.
 const { AppError } = require('../../src/utils/AppError');
+const { discountedPrice } = require('../../src/utils/pricing');
+
+// Price sorts use the price after the discount, like the real repository (issue #51).
+const paid = (product) => discountedPrice(product.price, product.discountPercent);
 
 const COMPARE = {
   name_asc: (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id - b.id),
-  price_asc: (a, b) => a.price - b.price || a.id - b.id,
-  price_desc: (a, b) => b.price - a.price || a.id - b.id,
+  price_asc: (a, b) => paid(a) - paid(b) || a.id - b.id,
+  price_desc: (a, b) => paid(b) - paid(a) || a.id - b.id,
   newest: (a, b) => b.createdAt - a.createdAt || b.id - a.id,
 };
 
