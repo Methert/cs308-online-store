@@ -15,6 +15,7 @@ import { SalesPage } from './pages/SalesPage.jsx';
 import { useShop } from './state/ShopContext.jsx';
 import { BagStatus } from './components/BagStatus.jsx';
 import { StaffNav } from './components/StaffNav.jsx';
+import { SupportChatWidget } from './components/SupportChatWidget.jsx';
 
 export function App() {
   const location = useLocation();
@@ -63,6 +64,7 @@ export function App() {
     </footer>
     <CartDialog open={bagOpen} onClose={() => setBagOpen(false)} />
     <ProductDialog card={selectedCard} onClose={() => setSelectedCard(null)} />
+    <SupportChatWidget />
     <p className="toast" role="status">{message}</p>
   </>;
 }
