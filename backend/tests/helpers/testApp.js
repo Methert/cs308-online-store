@@ -6,6 +6,7 @@ const { createInMemoryUserRepository } = require('./inMemoryUserRepository');
 const { createInMemoryCatalog } = require('./inMemoryCatalogRepositories');
 const { createInMemoryReviewRepository } = require('./inMemoryReviewRepository');
 const { createInMemoryDeliveryRepository } = require('./inMemoryDeliveryRepository');
+const { createInMemorySupportRepository } = require('./inMemorySupportRepository');
 const { createInMemoryWishlistRepository } = require('./inMemoryWishlistRepository');
 const { createInMemoryInvoiceRepository } = require('./inMemoryInvoiceRepository');
 
@@ -35,6 +36,7 @@ function createTestApp({ config: configOverrides, checkDatabase, logger, invoice
   const reviewRepository = createInMemoryReviewRepository();
   // Fake orders for the delivery list and status update (inMemoryDeliveryRepository.js).
   const deliveries = createInMemoryDeliveryRepository();
+  const supportRepository = createInMemorySupportRepository();
   // Fake wish lists and invoices (Sprint 6).
   const wishlist = createInMemoryWishlistRepository({ catalog });
   const invoices = createInMemoryInvoiceRepository();
@@ -54,6 +56,7 @@ function createTestApp({ config: configOverrides, checkDatabase, logger, invoice
     categoryRepository: catalog.categoryRepository,
     reviewRepository,
     deliveryRepository: deliveries,
+    supportRepository,
     wishlistRepository: wishlist,
     invoiceRepository: invoices,
     discountNotifier,
@@ -72,6 +75,7 @@ function createTestApp({ config: configOverrides, checkDatabase, logger, invoice
     catalog,
     reviewRepository,
     deliveries,
+    supportRepository,
     wishlist,
     invoices,
     notifiedMails,
