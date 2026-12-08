@@ -61,7 +61,9 @@ function createReturnsRouter({ prisma, authenticate, requireRole }) {
     await prisma.$transaction(async (tx) => {
       const affected = await tx.$executeRaw`
         UPDATE return_requests
-        SET    status = ${newStatus}::return_status
+        SET    status      = ${newStatus}::return_status,
+               reviewed_by = ${req.user.id},
+               reviewed_at = NOW()
         WHERE  id     = ${id}
         AND    status = 'requested'::return_status
       `;
