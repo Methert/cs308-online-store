@@ -60,7 +60,7 @@ Registration only creates **customers**. Staff accounts come from the seed scrip
 
 ### Demo catalog (also `npm run db:seed`)
 
-The seed also adds 3 card sets as categories (Base Set, 151, Crown Zenith) and 92 second-hand products: every card in near mint, valuable cards also in excellent condition, Base Set cards also as a played copy. 18 products are out of stock. Prices and stock are sample values; running the seed again updates them instead of adding duplicates.
+The seed also adds 3 card sets as categories (Base Set, 151, Crown Zenith) and 92 second-hand products: every card in near mint, valuable cards also in excellent condition, Base Set cards also as a played copy. 18 products are out of stock. Prices and stock are sample values; running the seed again sets them back instead of adding duplicates, ends every discount and brings back removed cards (the reset before a demo).
 
 - The card facts (names, numbers, rarities) are in `prisma/data/card-snapshot.json`, and one picture per card (61 WebP files, about 5 MB) is in `public/images/cards/<set>/<number>.webp`. Both come from [TCGdex](https://tcgdex.dev), an open, maintained Pokémon TCG database (MIT licensed data). To change the sets, edit `scripts/build-card-snapshot.js` and run `node scripts/build-card-snapshot.js`; it downloads the pictures again and keeps only cards that have one.
 - Every product has a picture. `products.image_url` is a path such as `/images/cards/sv03.5/199.webp`, served by this API, so the frontend shows it as `<API address> + imageUrl` (for example `http://localhost:3000/images/cards/sv03.5/199.webp`). Nothing is loaded from other sites.
@@ -77,7 +77,7 @@ The demo customer gets four orders, each with a payment and an invoice, so every
 | `SEED-3`       | in_transit | 3 days ago  | an open row on the delivery list                         |
 | `SEED-4`       | processing | 1 day ago   | cancelling an order                                      |
 
-They use the first five in-stock cards by stock code and do not lower stock. Running the seed again skips orders that already exist. The code is in `prisma/seed-orders.js`.
+They use the first five in-stock cards by stock code and do not lower stock. Running the seed again skips orders that already exist. Each demo invoice gets its PDF in `public/invoices`, made like a real one; that folder is not in git, so on another machine the seed writes the missing PDFs again. The code is in `prisma/seed-orders.js`.
 
 ## Schema changes
 

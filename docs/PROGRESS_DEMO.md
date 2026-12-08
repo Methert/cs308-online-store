@@ -1,13 +1,13 @@
 # Progress Demo script
 
-**When:** week 11, Friday 11 December 2026. **Rehearsal:** Friday 4 December, full run on the demo database.
+**When:** week 11, Friday 11 December 2026. **Database:** the Supabase dev project (`cs308-dev`); there is no separate demo project.
 
 Grades are individual, so everyone presents the part they built. Each block lists who talks, which requirement it proves, and the exact clicks. Target length: about 15 minutes, then questions.
 
 ## Before the demo (day before, Ahmet)
 
-1. Supabase `demo` project: all migrations applied (`npm run db:migrate`), seed run (`npm run db:seed`). Running the seed again resets the demo accounts, the catalog prices and stock, and adds the four demo orders if they are missing.
-2. On the demo laptop: `git pull` on `dev`, `npm install` in `backend` and `frontend`, `npm run setup` in `backend` (adds `CARD_HMAC_SECRET` if missing), `.env` pointing at the demo project.
+1. After the last pull request is merged, on the demo laptop: `git pull` on `dev`, `npm install` in `backend` and `frontend`, `npm run setup` in `backend` (adds `CARD_HMAC_SECRET` if missing). `backend/.env` is the normal dev one.
+2. Reset the dev database in `backend`: `npm run db:migrate`, then `npm run db:seed`. The seed sets the catalog prices and stock back, ends every discount, brings back cards a manager removed, resets the demo accounts, and adds any missing demo order with its invoice PDF. Orders the team placed while testing stay; the script below refers to orders by status, so they do no harm. Do not test on dev after this.
 3. Start both servers: `npm --prefix backend run dev` and `npm --prefix frontend run dev`; open http://127.0.0.1:8765.
 4. Two browser windows side by side: a normal window for the customer, a private window for staff (separate sign-ins).
 5. Check the run-through below once. If something fails, note it here and decide who fixes it.
@@ -90,19 +90,26 @@ The demo customer already has four orders: delivered 10 days ago (can be reviewe
 - Ahmet: `CONCURRENCY_BUYERS=10 npm run test:concurrency` (local Docker PostgreSQL, see `backend/README.md`; run it before the demo and show the output): ten customers buy the last copy at the same moment, exactly one order succeeds, stock ends at 0.
 - Can: GitHub Actions runs all backend, database and frontend tests on every pull request; show the latest green run and the test count.
 
+### If there is time: sales manager preview (Emir) — requirements 11, 16
+These are Final Demo features; show them only after block 9, or when asked.
+- Staff window: sign in as the sales manager; the staff links are Discounts & invoices, Return requests, Revenue.
+- Discounts: put 20 % on a card and save; the "customer pays" column follows, and customers who have that card on their wish list are emailed once SMTP is set up.
+- Invoices: choose a date range, show the total, open one PDF and print the list.
+- Revenue: revenue, cost (half of the price when no cost is set), profit and the chart per day.
+- Return requests: say the customer side form is coming (the API is done).
+
 ## If something goes wrong
 
 - Supabase paused or unreachable: restore it from the dashboard (takes a few minutes), or run the backend against a local PostgreSQL in Docker (commands in `backend/README.md`, "Concurrency check") and seed it.
-- Comment approval screen not merged in time: approve the comment with the request in `backend/api-examples.http` and say the screen is in progress.
 - A step fails during the demo: say what should happen, move to the next step, do not debug live.
 
 ## Development activity (checked at the demo)
 
 From the course document, per demo: 5 commits per member, 25 new unit test cases, 5 new bug reports, 30 sprint backlog items.
 
-| Item | Status on 28 November |
+| Item | Status on 8 December |
 | --- | --- |
 | Commits | every member has at least 5 on `dev` |
-| Unit tests | backend 452, database 48, frontend tests in CI, all passing |
-| Bug reports | **0 on GitHub.** Open bugs found while testing as GitHub issues (bug template) before 10 December |
+| Unit tests | backend 619, database 48, frontend 144, all passing in CI |
+| Bug reports | 4 on GitHub (#48, #49, #51, #54); each member should open at least one before 10 December |
 | Backlog items | Sprint 5 and Sprint 6 items in Jira |

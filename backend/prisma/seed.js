@@ -65,7 +65,7 @@ async function main() {
     const customer = await prisma.user.findUnique({ where: { email: DEMO_USERS[0].email } });
     const orders = await seedDemoOrders(prisma, { customer });
     console.log(
-      `  ✓ demo orders      ${orders.created} added, ${orders.total - orders.created} already there`,
+      `  ✓ demo orders      ${orders.created} added, ${orders.total - orders.created} already there, ${orders.pdfs} invoice PDFs written`,
     );
   } finally {
     await prisma.$disconnect();

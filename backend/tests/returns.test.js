@@ -212,6 +212,20 @@ describe('PATCH /api/returns/:id – approve', () => {
     expect(params).toContain('approved');
   });
 
+  test('records which sales manager decided and when (issue #54)', async () => {
+    const fake = buildFakePrisma({ queryRawRows: [PENDING_ROW] });
+    const { app, tokenService } = createTestAppWithPrisma(fake);
+    await request(app)
+      .patch('/api/returns/1')
+      .set('Authorization', smToken(tokenService))
+      .send({ action: 'reject' });
+    const [strings, ...params] = fake.$executeRaw.mock.calls[0];
+    const sql = strings.join('?').toLowerCase().replace(/ +/g, ' ');
+    expect(sql).toContain('reviewed_by = ?');
+    expect(sql).toContain('reviewed_at = now()');
+    expect(params).toContain(99); // the sales manager's id from smToken
+  });
+
   test('restores stock when approved', async () => {
     const fake = buildFakePrisma({ queryRawRows: [PENDING_ROW] });
     const { app, tokenService } = createTestAppWithPrisma(fake);

@@ -139,7 +139,9 @@ async function seedCatalog(prisma, data = snapshot) {
     const row = { ...product, categoryId: categoryIds.get(setCode) };
     await prisma.product.upsert({
       where: { serialNumber: product.serialNumber },
-      update: row,
+      // Running the seed again is the reset before a demo: it also ends discounts and brings back
+      // cards a manager removed while testing.
+      update: { ...row, discountPercent: 0, isActive: true },
       create: row,
     });
   }
