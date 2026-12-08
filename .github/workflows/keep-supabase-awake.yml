@@ -1,11 +1,11 @@
 name: Keep Supabase awake
 
 # Supabase pauses free projects after 7 days without activity. This job runs one tiny query
-# on the dev and the demo database twice a week so both stay up for the demos.
+# on the database twice a week so it stays up for the demos.
 # Setup (once, by the repository owner): Settings -> Secrets and variables -> Actions ->
 # New repository secret, one per database:
-#   SUPABASE_DB_URL       = DIRECT_URL from backend/.env       (dev project)
-#   SUPABASE_DEMO_DB_URL  = DIRECT_URL from backend/.env.demo  (demo project)
+#   SUPABASE_DB_URL       = DIRECT_URL from backend/.env       (dev project, also used for the demos)
+# To ping another project, add a secret and a line under matrix.include.
 # Use DIRECT_URL, not DATABASE_URL: psql rejects its "?pgbouncer=true".
 # Scheduled jobs only run from the default branch (dev). Run it by hand from the Actions tab.
 
@@ -27,8 +27,6 @@ jobs:
         include:
           - database: dev
             secret: SUPABASE_DB_URL
-          - database: demo
-            secret: SUPABASE_DEMO_DB_URL
     name: ping ${{ matrix.database }}
     steps:
       - name: Query the ${{ matrix.database }} database
