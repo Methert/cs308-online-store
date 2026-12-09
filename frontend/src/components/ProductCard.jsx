@@ -1,6 +1,7 @@
 import { money } from '../state/cart.js';
 import { rarityLabel, useCatalog } from '../state/catalog.js';
 import { useShop } from '../state/ShopContext.jsx';
+import { WishlistButton } from './WishlistButton.jsx';
 
 // The card's picture from the backend, or the placeholder for the sample cards.
 export function CardImage({ card, alt = '', loading = 'eager' }) {
@@ -29,6 +30,13 @@ export function Stock({ card }) {
   return <p className={card.stock ? 'stock' : 'stock sold'}>{card.stock ? `${card.stock} in stock` : 'Out of stock'}</p>;
 }
 
+export function CardPrice({ card, quantity = 1, suffix = '' }) {
+  return <span className="card-price">
+    <strong>{money(card.price * quantity)}{suffix}</strong>
+    {card.discountPercent > 0 && <del aria-label="Original price">{money(card.originalPrice * quantity)}</del>}
+  </span>;
+}
+
 export function ProductCard({ card, onDetails }) {
   return <article className="product" style={{ '--card-tone': card.tone }}>
     <button className="product-art" type="button" onClick={() => onDetails(card)} aria-label={`View ${card.name} details`}>
@@ -39,7 +47,8 @@ export function ProductCard({ card, onDetails }) {
       <p className="card-id">{cardLabel(card)}{card.conditionLabel && ` · ${card.conditionLabel}`}</p>
       <h3 className="card-title">{card.name}</h3>
       <Stock card={card} />
-      <div className="product-bottom"><p className="price">{money(card.price)}</p><AddToBagButton card={card} /></div>
+      <div className="product-bottom"><p className="price"><CardPrice card={card} /></p><AddToBagButton card={card} /></div>
+      <WishlistButton card={card} />
     </div>
   </article>;
 }

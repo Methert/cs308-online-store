@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
-import { money } from '../state/cart.js';
 import { rarityLabel, toCard } from '../state/catalog.js';
 import { request } from '../state/api.js';
 import { useShop } from '../state/ShopContext.jsx';
 import { Modal } from './Modal.jsx';
 import { ProductReviews } from './ProductReviews.jsx';
 import { Loading, RequestError } from './RequestState.jsx';
-import { AddToBagButton, CardImage, Stock, cardLabel } from './ProductCard.jsx';
+import { AddToBagButton, CardImage, CardPrice, Stock, cardLabel } from './ProductCard.jsx';
 import { BagStatus } from './BagStatus.jsx';
+import { WishlistButton } from './WishlistButton.jsx';
 
 function ProductDetails({ selected, onClose }) {
   const [resource, setResource] = useState({ status: 'loading' });
@@ -36,8 +36,9 @@ function ProductDetails({ selected, onClose }) {
           <dl className="card-metadata">
             {[[card.serial, 'Serial number'], [card.warranty, 'Warranty'], [card.distributor, 'Distributor']].filter(([value]) => value).map(([value, label]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
           </dl>
-          <Stock card={card} /><p className="price">{money(card.price)}</p>
+          <Stock card={card} /><p className="price"><CardPrice card={card} /></p>
           <AddToBagButton card={card} />
+          <WishlistButton card={card} onNavigate={onClose} />
         </div>
       </article>
       <ProductReviews productId={card.id} onClose={onClose} />

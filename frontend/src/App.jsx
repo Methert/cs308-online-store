@@ -9,15 +9,22 @@ import { CheckoutPage } from './pages/CheckoutPage.jsx';
 import { DeliveriesPage } from './pages/DeliveriesPage.jsx';
 import { ManagePage } from './pages/ManagePage.jsx';
 import { OrdersPage } from './pages/OrdersPage.jsx';
+import { ProfilePage } from './pages/ProfilePage.jsx';
+import { WishlistPage } from './pages/WishlistPage.jsx';
 import { ReturnsPage } from './pages/ReturnsPage.jsx';
 import { RevenuePage } from './pages/RevenuePage.jsx';
 import { SalesPage } from './pages/SalesPage.jsx';
 import { useShop } from './state/ShopContext.jsx';
+import { WishlistProvider } from './state/WishlistContext.jsx';
 import { BagStatus } from './components/BagStatus.jsx';
 import { StaffNav } from './components/StaffNav.jsx';
 import { SupportChatWidget } from './components/SupportChatWidget.jsx';
 
 export function App() {
+  return <WishlistProvider><ShopApp /></WishlistProvider>;
+}
+
+function ShopApp() {
   const location = useLocation();
   const { message, sessionError, user } = useShop();
   const [bagOpen, setBagOpen] = useState(false);
@@ -25,7 +32,10 @@ export function App() {
   const [filters, setFilters] = useState({ query: '', rarity: 'all', sort: 'popular', descriptions: false });
 
   useEffect(() => {
-    const titles = { '/sign-in': 'Sign in | Peko Cards', '/sign-up': 'Sign up | Peko Cards' };
+    const titles = {
+      '/sign-in': 'Sign in | Peko Cards', '/sign-up': 'Sign up | Peko Cards',
+      '/profile': 'My profile | Peko Cards', '/wishlist': 'My wish list | Peko Cards',
+    };
     document.title = titles[location.pathname] ?? 'Peko Cards | Pokémon Trading Cards';
     window.scrollTo(0, 0);
   }, [location.pathname]);
@@ -43,6 +53,8 @@ export function App() {
         <Route path="/sign-up" element={<AccountPage key="sign-up" signUp />} />
         <Route path="/checkout" element={<CheckoutPage />} />
         <Route path="/orders" element={<OrdersPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/wishlist" element={<WishlistPage onDetails={setSelectedCard} />} />
         <Route path="/manage" element={<ManagePage />} />
         <Route path="/deliveries" element={<DeliveriesPage />} />
         <Route path="/sales" element={<SalesPage />} />

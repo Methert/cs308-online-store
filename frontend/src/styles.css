@@ -220,6 +220,14 @@ dialog::backdrop { background: #332b3959; }
 .review-form textarea { width: 100%; resize: vertical; }
 button:disabled { cursor: wait; }
 .add:disabled { cursor: default; }
+.card-price { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; }
+.card-price del { color: var(--muted); font-size: .8em; font-weight: 400; }
+.wishlist-nav { font-weight: 600; }
+.wishlist-nav:hover, a.account-identity:hover { text-decoration: underline; }
+.wishlist-control, .product-info > .wishlist-button { margin-top: 8px; }
+.wishlist-button { min-height: 36px; padding: 6px 10px; }
+.wishlist-control .account-error { margin-top: 4px; }
+.profile-fields { display: grid; gap: 14px; }
 
 
 .support-widget { position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 40; }

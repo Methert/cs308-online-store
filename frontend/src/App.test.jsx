@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import { api, customer, deferred, failure, guestId, success } from './test/api-fixture.js';
 import { readyBag, renderShop } from './test/render-shop.jsx';
 import { AUTH_KEY, GUEST_KEY } from './state/storage.js';
+import { loadCatalog } from './state/catalog.js';
 
 async function fillLogin(user, password = 'Customer123') {
   await user.type(await screen.findByLabelText('Email address'), customer.email);
@@ -31,6 +32,23 @@ test('rarity and price sorting still work with API products', async () => {
   await user.click(screen.getByRole('button', { name: 'Special illustration rare', exact: true }));
   await user.selectOptions(screen.getByRole('combobox', { name: 'Sort cards' }), 'low');
   expect(screen.getAllByRole('heading', { level: 3 }).map(node => node.textContent)).toEqual(['Venusaur ex', 'Blastoise ex', 'Charizard ex']);
+});
+
+test('shop price sorting uses the price the customer pays in both directions', async () => {
+  const user = userEvent.setup();
+  const base = api.products[0];
+  api.products = [
+    { ...base, id: 901, name: 'Regular card', price: 10, discountedPrice: 10 },
+    { ...base, id: 902, name: 'Sale card', price: 50, discountPercent: 90, discountedPrice: 5 },
+  ];
+  renderShop();
+  await act(() => loadCatalog());
+  const sort = screen.getByRole('combobox', { name: 'Sort cards' });
+  const names = () => screen.getAllByRole('heading', { level: 3 }).map(node => node.textContent);
+  await user.selectOptions(sort, 'low');
+  expect(names()).toEqual(['Sale card', 'Regular card']);
+  await user.selectOptions(sort, 'high');
+  expect(names()).toEqual(['Regular card', 'Sale card']);
 });
 
 test('sign-in submits to auth API, displays the returned name, and restores the server bag after refresh', async () => {

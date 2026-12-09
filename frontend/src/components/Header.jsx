@@ -17,15 +17,16 @@ export function Header({ onOpenBag }) {
       <nav className="header-actions" aria-label="Account and bag">
         {authStatus === 'loading' ? <span role="status">Checking account...</span> : authStatus === 'error'
           ? <button className="sign-out-button" type="button" onClick={retrySession}>Retry account</button> : user ? <div className="signed-in-account">
-          <span className="account-identity" aria-label={`Signed in as ${user.name}`}>
+          <Link className="account-identity" to="/profile" aria-label={`Signed in as ${user.name}`} title="My profile">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21v-2a8 8 0 0 1 16 0v2" /></svg>
             <span id="display-name" title={user.name}>{user.name}</span>
-          </span>
+          </Link>
           <button className="sign-out-button" type="button" disabled={cartBusy} onClick={async () => { await signOut(); navigate('/'); }}>Sign out</button>
         </div> : <div className="guest-actions">
           <Link className="sign-in-link" to="/sign-in">Sign in</Link>
           <Link className="sign-up-link" to="/sign-up">Sign up</Link>
         </div>}
+        {(!user || user.role === 'customer') && <Link className="wishlist-nav" to="/wishlist">Wish list</Link>}
         <button className="cart-button" type="button" onClick={onOpenBag}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16l1 13H3L4 8Zm4 0V6a4 4 0 0 1 8 0v2" /></svg>
           Bag <span id="cart-count">{!count && cartStatus === 'loading' ? '...' : !count && cartStatus === 'error' ? '?' : count}</span>

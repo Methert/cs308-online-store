@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { money } from '../state/cart.js';
 import { findCard } from '../state/catalog.js';
 import { useShop } from '../state/ShopContext.jsx';
-import { CardImage } from './ProductCard.jsx';
+import { CardImage, CardPrice } from './ProductCard.jsx';
 import { Modal } from './Modal.jsx';
 import { Loading, RequestError } from './RequestState.jsx';
 import { BagStatus } from './BagStatus.jsx';
@@ -32,7 +32,7 @@ export function CartDialog({ open, onClose }) {
         return <article className="cart-row" key={item.id}>
           <CardImage card={card} />
           <div>
-            <h3>{card.name}</h3><p>{money(card.price)} each</p>
+            <h3>{card.name}</h3><p><CardPrice card={card} suffix=" each" /></p>
             <div className="cart-controls">
               <button type="button" disabled={busy || item.quantity - 1 > Math.min(card.stock, 99)} onClick={() => changeItem(item, -1)} aria-label={`Decrease ${card.name} quantity`}>−</button>
               <span aria-label={`Quantity ${item.quantity}`}>{item.quantity}</span>
@@ -44,7 +44,7 @@ export function CartDialog({ open, onClose }) {
             {item.quantity > Math.min(card.stock, 99) && Math.min(card.stock, 99) > 0 && <button className="small-button" type="button" disabled={busy}
               onClick={() => changeItem(item, Math.min(card.stock, 99) - item.quantity)}>Reduce to {Math.min(card.stock, 99)}</button>}
           </div>
-          <strong>{money(card.price * item.quantity)}</strong>
+          <CardPrice card={card} quantity={item.quantity} />
         </article>;
       }) : cartStatus === 'ready' && <div className="empty"><h3>Your bag is empty</h3><p>Browse the catalog to add a card.</p></div>}
     </div>
