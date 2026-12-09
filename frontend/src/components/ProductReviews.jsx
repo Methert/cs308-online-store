@@ -5,7 +5,7 @@ import { eligiblePurchases } from '../state/orders-api.js';
 import { useShop } from '../state/ShopContext.jsx';
 import { Loading, RequestError } from './RequestState.jsx';
 
-export function ProductReviews({ productId, onClose }) {
+export function ProductReviews({ productId }) {
   const { user, authStatus, authorizedRequest } = useShop();
   const [summary, setSummary] = useState({ status: 'loading' });
   const [purchases, setPurchases] = useState({ status: 'loading', userId: null, orders: [] });
@@ -72,7 +72,7 @@ export function ProductReviews({ productId, onClose }) {
   }
 
   return <section className="detail-reviews" aria-labelledby="reviews-title">
-    <h3 id="reviews-title">Ratings and reviews</h3>
+    <h2 id="reviews-title">Ratings and reviews</h2>
     {summary.status === 'loading' && <Loading>Loading ratings and reviews...</Loading>}
     {summary.status === 'error' && <RequestError message={`Reviews could not be loaded. ${summary.error}`} onRetry={() => setReload(value => value + 1)} />}
     {summary.status === 'ready' && <>
@@ -87,7 +87,7 @@ export function ProductReviews({ productId, onClose }) {
         : <p className="field-help">No approved comments yet.</p>}
     </>}
     {authStatus === 'loading' && <Loading>Checking your account...</Loading>}
-    {authStatus === 'ready' && !user && <p className="field-help"><Link to="/sign-in" onClick={onClose}>Sign in</Link> to review a delivered purchase.</p>}
+    {authStatus === 'ready' && !user && <p className="field-help"><Link to="/sign-in" state={{ from: `/cards/${productId}` }}>Sign in</Link> to review a delivered purchase.</p>}
     {user?.role === 'customer' && <>
       {(!ownPurchases || purchases.status === 'loading') && <Loading>Checking delivered purchases...</Loading>}
       {ownPurchases && purchases.status === 'error' && <RequestError message={`We could not check your purchases. ${purchases.error}`} onRetry={() => setReloadPurchases(value => value + 1)} />}

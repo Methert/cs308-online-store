@@ -4,7 +4,7 @@ import { Loading, RequestError } from '../components/RequestState.jsx';
 import { useShop } from '../state/ShopContext.jsx';
 import { useWishlist } from '../state/WishlistContext.jsx';
 
-export function WishlistPage({ onDetails }) {
+export function WishlistPage() {
   const { user, authStatus, retrySession } = useShop();
   const { cards, status, error, retry } = useWishlist();
 
@@ -22,7 +22,7 @@ export function WishlistPage({ onDetails }) {
     <h2>Your wish list is empty</h2>
     <Link className="secondary" to="/">Browse cards</Link>
   </div>;
-  else content = <div className="product-grid">{cards.map(card => <ProductCard key={card.id} card={card} onDetails={onDetails} />)}</div>;
+  else content = <div className="product-grid">{cards.map(card => <ProductCard key={card.id} card={card} from="/wishlist" />)}</div>;
 
   return <section className="page" aria-labelledby="wishlist-title">
     <Link className="back-link" to="/">← Back to shop</Link>

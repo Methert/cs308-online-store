@@ -198,8 +198,20 @@ test('missing card detail shows availability feedback rather than stale product 
   api.overrides.set('GET /api/products/173', failure('Product not found', 404));
   renderShop();
   await readyBag(0);
-  await user.click(screen.getByRole('button', { name: 'View Pikachu details' }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Pikachu' }));
-  expect(await dialog.findByText('This card is no longer available.')).toBeTruthy();
-  expect(dialog.queryByRole('button', { name: 'Add to bag: Pikachu' })).toBeNull();
+  const link = screen.getByRole('link', { name: 'View Pikachu details' });
+  expect(link.getAttribute('href')).toBe('/cards/173');
+  await user.click(link);
+  expect(await screen.findByText('This card is no longer available.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Add to bag: Pikachu' })).toBeNull();
+});
+
+test('a card URL opens its own page without going through the catalog', async () => {
+  const user = userEvent.setup();
+  renderShop('/cards/173');
+  expect(await screen.findByRole('heading', { name: 'Pikachu', level: 1 })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Shop singles' })).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(api.calls.some(call => call.path === '/api/products/173')).toBe(true);
+  await user.click(screen.getByRole('link', { name: 'Back to shop' }));
+  expect(screen.getByRole('heading', { name: 'Shop singles' })).toBeTruthy();
 });

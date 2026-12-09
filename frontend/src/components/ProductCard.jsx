@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { money } from '../state/cart.js';
 import { rarityLabel, useCatalog } from '../state/catalog.js';
 import { useShop } from '../state/ShopContext.jsx';
@@ -14,12 +15,12 @@ export function cardLabel(card) {
   return card.setName ? `${card.setName} · #${card.number}` : `Scarlet & Violet 151 · #${card.id}`;
 }
 
-export function AddToBagButton({ card }) {
+export function AddToBagButton({ card, confirmed = false }) {
   const { cart, updateQuantity, authStatus, cartStatus, cartBusy, mergePending } = useShop();
   const { source } = useCatalog();
   const quantity = cart.find(item => item.id === card.id)?.quantity ?? 0;
   const label = !card.stock ? 'Sold out' : quantity >= card.stock ? 'All in bag' : 'Add to bag';
-  return <button className="add" type="button" disabled={quantity >= card.stock || quantity >= 99 || source !== 'api' || authStatus !== 'ready' || cartStatus !== 'ready' || cartBusy || mergePending}
+  return <button className="add" type="button" disabled={quantity >= card.stock || quantity >= 99 || (!confirmed && source !== 'api') || authStatus !== 'ready' || cartStatus !== 'ready' || cartBusy || mergePending}
     aria-label={`${label}: ${card.name}`}
     onClick={() => updateQuantity(card.id, 1)}>
     {label}
@@ -37,15 +38,19 @@ export function CardPrice({ card, quantity = 1, suffix = '' }) {
   </span>;
 }
 
-export function ProductCard({ card, onDetails }) {
+export function ProductCard({ card, from = '/' }) {
   return <article className="product" style={{ '--card-tone': card.tone }}>
-    <button className="product-art" type="button" onClick={() => onDetails(card)} aria-label={`View ${card.name} details`}>
-      <span className="rarity">{rarityLabel(card)}</span>
-      <CardImage card={card} loading="lazy" />
-    </button>
+    <Link className="product-link" to={`/cards/${card.id}`} state={{ from }} aria-label={`View ${card.name} details`}>
+      <div className="product-art">
+        <span className="rarity">{rarityLabel(card)}</span>
+        <CardImage card={card} loading="lazy" />
+      </div>
+      <div className="product-caption">
+        <p className="card-id">{cardLabel(card)}{card.conditionLabel && ` · ${card.conditionLabel}`}</p>
+        <h3 className="card-title">{card.name}</h3>
+      </div>
+    </Link>
     <div className="product-info">
-      <p className="card-id">{cardLabel(card)}{card.conditionLabel && ` · ${card.conditionLabel}`}</p>
-      <h3 className="card-title">{card.name}</h3>
       <Stock card={card} />
       <div className="product-bottom"><p className="price"><CardPrice card={card} /></p><AddToBagButton card={card} /></div>
       <WishlistButton card={card} />

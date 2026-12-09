@@ -2,13 +2,13 @@ import { Link, useLocation } from 'react-router';
 import { useShop } from '../state/ShopContext.jsx';
 import { useWishlist } from '../state/WishlistContext.jsx';
 
-export function WishlistButton({ card, onNavigate }) {
+export function WishlistButton({ card, showRetry = false }) {
   const { user, authStatus } = useShop();
   const location = useLocation();
   const wishlist = useWishlist();
   if (authStatus !== 'ready' || !wishlist || (user && user.role !== 'customer')) return null;
   if (!user) return <Link className="secondary wishlist-button" to="/sign-in"
-    state={{ from: location.pathname }} onClick={onNavigate} aria-label={`Sign in to save ${card.name} to your wish list`}>
+    state={{ from: location.pathname }} aria-label={`Sign in to save ${card.name} to your wish list`}>
     Save to wish list
   </Link>;
 
@@ -23,6 +23,6 @@ export function WishlistButton({ card, onNavigate }) {
       {mutation?.productId === card.id && mutation.busy ? 'Updating…' : label}
     </button>
     {failure && <p className="account-error" role="alert">{failure}</p>}
-    {status === 'error' && onNavigate && <button className="secondary" type="button" onClick={retry}>Retry loading wish list</button>}
+    {status === 'error' && showRetry && <button className="secondary" type="button" onClick={retry}>Retry loading wish list</button>}
   </div>;
 }
