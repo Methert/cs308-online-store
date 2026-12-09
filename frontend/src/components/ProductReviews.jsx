@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { request } from '../state/api.js';
 import { eligiblePurchases } from '../state/orders-api.js';
 import { useShop } from '../state/ShopContext.jsx';
 import { Loading, RequestError } from './RequestState.jsx';
 
 export function ProductReviews({ productId }) {
+  const { pathname } = useLocation();
   const { user, authStatus, authorizedRequest } = useShop();
   const [summary, setSummary] = useState({ status: 'loading' });
   const [purchases, setPurchases] = useState({ status: 'loading', userId: null, orders: [] });
@@ -87,7 +88,7 @@ export function ProductReviews({ productId }) {
         : <p className="field-help">No approved comments yet.</p>}
     </>}
     {authStatus === 'loading' && <Loading>Checking your account...</Loading>}
-    {authStatus === 'ready' && !user && <p className="field-help"><Link to="/sign-in" state={{ from: `/cards/${productId}` }}>Sign in</Link> to review a delivered purchase.</p>}
+    {authStatus === 'ready' && !user && <p className="field-help"><Link to="/sign-in" state={{ from: pathname }}>Sign in</Link> to review a delivered purchase.</p>}
     {user?.role === 'customer' && <>
       {(!ownPurchases || purchases.status === 'loading') && <Loading>Checking delivered purchases...</Loading>}
       {ownPurchases && purchases.status === 'error' && <RequestError message={`We could not check your purchases. ${purchases.error}`} onRetry={() => setReloadPurchases(value => value + 1)} />}

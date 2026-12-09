@@ -19,6 +19,7 @@ export function createApiFixture() {
   const fixture = {
     products: cards.map(card => ({
       ...card, price: card.price / 100, stockQuantity: card.stock, condition: 'near_mint', model: `${card.id}/165`,
+      serialNumber: `SV03.5-${card.id}-NM`,
       category: { name: '151', setCode: 'sv03.5' }, imageUrl: null,
     })),
     guestCarts: new Map([[guestId, []]]), accountCarts: new Map([[customer.id, []]]),

@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import { cardPath } from '../state/card-links.js';
 import { money } from '../state/cart.js';
 import { rarityLabel, useCatalog } from '../state/catalog.js';
 import { useShop } from '../state/ShopContext.jsx';
@@ -40,7 +41,7 @@ export function CardPrice({ card, quantity = 1, suffix = '' }) {
 
 export function ProductCard({ card, from = '/' }) {
   return <article className="product" style={{ '--card-tone': card.tone }}>
-    <Link className="product-link" to={`/cards/${card.id}`} state={{ from }} aria-label={`View ${card.name} details`}>
+    <Link className="product-link" to={cardPath(card)} state={{ from }} aria-label={`View ${card.name} details`}>
       <div className="product-art">
         <span className="rarity">{rarityLabel(card)}</span>
         <CardImage card={card} loading="lazy" />

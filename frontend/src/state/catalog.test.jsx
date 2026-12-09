@@ -11,12 +11,12 @@ import { API_URL, catalogSource, findCard, getCards, loadCatalog, resetCatalog, 
 // Two products as GET /api/products returns them.
 const charizard = {
   id: 41, name: 'Charizard ex', model: '199/165', rarity: 'Special illustration rare', condition: 'near_mint',
-  price: 60, stockQuantity: 2, description: 'Charizard ex from the 151 set.', soldCount: 3,
+  price: 60, stockQuantity: 2, description: 'Charizard ex from the 151 set.', soldCount: 3, serialNumber: 'SV03.5-199-NM',
   imageUrl: '/images/cards/sv03.5/199.webp', category: { id: 2, name: '151', setCode: 'sv03.5' },
 };
 const abra = {
   id: 16, name: 'Abra', model: '43/102', rarity: 'Common', condition: 'played',
-  price: 1, stockQuantity: 0, description: 'Abra from the Base Set.', soldCount: 0,
+  price: 1, stockQuantity: 0, description: 'Abra from the Base Set.', soldCount: 0, serialNumber: 'BASE1-43-PL',
   imageUrl: '/images/cards/base1/43.webp', category: { id: 1, name: 'Base Set', setCode: 'base1' },
 };
 

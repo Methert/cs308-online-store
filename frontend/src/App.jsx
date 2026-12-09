@@ -48,6 +48,7 @@ function ShopApp() {
       <BagStatus />
       <Routes>
         <Route path="/" element={<CatalogPage filters={filters} onFilters={patch => setFilters(current => ({ ...current, ...patch }))} />} />
+        <Route path="/cards/:cardName/:stockKey" element={<CardPage />} />
         <Route path="/cards/:cardId" element={<CardPage />} />
         <Route path="/sign-in" element={<AccountPage key="sign-in" />} />
         <Route path="/sign-up" element={<AccountPage key="sign-up" signUp />} />
