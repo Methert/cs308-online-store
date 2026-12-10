@@ -198,6 +198,25 @@ Content-Type: application/json
   "status": "in_transit"
 }
 
+### Shipments: one per distributor in an order, each with its cards
+GET {{base}}/shipments?status=processing
+Authorization: Bearer {{pmLogin.response.body.data.token}}
+
+### Ship one shipment (the order becomes in_transit; its other shipments wait)
+PATCH {{base}}/shipments/1/status
+Authorization: Bearer {{pmLogin.response.body.data.token}}
+Content-Type: application/json
+
+{
+  "status": "in_transit"
+}
+
+### Search names only (the shop's "Include descriptions" box off)
+GET {{base}}/products?q=base%20set&descriptions=false
+
+### Search names, descriptions and set names (default): finds the Base Set cards
+GET {{base}}/products?q=base%20set
+
 ### ---------------------------------------------------------------------------
 ### Reviews (requirement 5). Log in as the customer first ("Log in" above uses the seed
 ### customer when you change the email and password to customer@pokeshop.test / Customer123).

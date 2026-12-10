@@ -283,20 +283,22 @@ Each category is a card set (Base Set, 151, Crown Zenith). Reading needs no logi
 
 ### List options (`GET /api/products`)
 
-| Parameter    | Values                                                            | Default    |
-| ------------ | ----------------------------------------------------------------- | ---------- |
-| `q`          | Text searched in the name **or** the description, any letter case | none       |
-| `categoryId` | A category id                                                     | all        |
-| `sort`       | `name_asc`, `price_asc`, `price_desc`, `popularity`, `newest`     | `name_asc` |
-| `page`       | 1, 2, ...                                                         | `1`        |
-| `limit`      | 1–100 products per page                                           | `20`       |
-| `status`     | Only on `/manage`: `active`, `inactive` or `all`                  | `active`   |
+| Parameter      | Values                                                                                                                      | Default    |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `q`            | Text searched in the name **or** the description, any letter case                                                           | none       |
+| `descriptions` | `true`: `q` also searches descriptions and the card set's name; `false`: names only (the shop's "Include descriptions" box) | `true`     |
+| `categoryId`   | A category id                                                                                                               | all        |
+| `sort`         | `name_asc`, `price_asc`, `price_desc`, `popularity`, `newest`                                                               | `name_asc` |
+| `page`         | 1, 2, ...                                                                                                                   | `1`        |
+| `limit`        | 1–100 products per page                                                                                                     | `20`       |
+| `status`       | Only on `/manage`: `active`, `inactive` or `all`                                                                            | `active`   |
 
 Example: `GET /api/products?q=charizard&sort=price_asc&page=1&limit=20`. An invalid value gives `400 "Invalid query parameters"` with `details`.
 
 - **Popularity** is the number of copies sold in orders that were not cancelled (`soldCount` on every product).
 - **Sold-out products stay in the list and in search** (requirement 7). Use `inStock` to disable "Add to cart".
 - `%` and `_` in `q` are searched as normal characters.
+- With `descriptions=true` (the default), searching a set such as `Base Set` finds that set's cards, even when a card's description text doesn't mention the set.
 
 Response:
 
@@ -371,13 +373,22 @@ Response **201** `{ "data": { "product": { ... } } }`. Errors: `400` (invalid fi
 
 `POST /api/categories` with `name` (required), `description`, `setCode`, `series`, `releaseDate` (`YYYY-MM-DD`). `PATCH /api/categories/:id` takes the same fields (send `null` to clear one). A duplicate name or set code gives `409`. `DELETE` works only when no product uses the category, removed products included (`409` otherwise).
 
-## Deliveries and order status API (product manager)
+## Deliveries, shipments and order status API (product manager)
 
-Requirement 12. Both endpoints need a `product_manager` token; everyone else gets `401` or `403`.
+Requirements 3 and 12. Every endpoint here needs a `product_manager` token; everyone else gets `401` or `403`.
+
+An order is split into **shipments**, one per distributor whose cards are in it (see "Distributors and shipments"). Each shipment moves on its own, so part of an order can be delivered while the rest is on the way. Orders placed before shipments existed have cards with no shipment; for those the order's own status is used, exactly as before.
+
+| Method and URL                    | What                                                        |
+| --------------------------------- | ----------------------------------------------------------- |
+| `GET /api/deliveries`             | One row per ordered card, with its shipment and distributor |
+| `GET /api/shipments`              | One row per shipment, with its cards                        |
+| `PATCH /api/shipments/:id/status` | Move one shipment forward                                   |
+| `PATCH /api/orders/:id/status`    | Move a whole order (all its shipments) forward              |
 
 ### `GET /api/deliveries`
 
-The delivery list: one row per ordered product, from the `delivery_list` database view. Cancelled orders are left out. Oldest orders come first, because they should be shipped first.
+The delivery list: one row per ordered card. `status` and `completed` are the card's shipment's. Cancelled orders and cancelled shipments are left out. Oldest orders come first, because they should be shipped first.
 
 | Parameter | Values                                    | Default |
 | --------- | ----------------------------------------- | ------- |
@@ -401,7 +412,9 @@ The delivery list: one row per ordered product, from the `delivery_list` databas
         "deliveryAddress": "Orta Mahalle, Tuzla, Istanbul",
         "status": "processing",
         "completed": false,
-        "orderedAt": "2026-11-24T09:12:00.000Z"
+        "orderedAt": "2026-11-24T09:12:00.000Z",
+        "shipmentId": 9,
+        "distributor": "Kadikoy Collectibles"
       }
     ],
     "pagination": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
@@ -409,9 +422,61 @@ The delivery list: one row per ordered product, from the `delivery_list` databas
 }
 ```
 
-`completed` is `true` once the order is delivered.
+`completed` is `true` once the card's shipment is delivered. `shipmentId` and `distributor` are `null` for an order placed before shipments existed.
+
+### `GET /api/shipments`
+
+Same `status`, `page` and `limit` as above; one row per shipment:
+
+```json
+{
+  "data": {
+    "shipments": [
+      {
+        "shipmentId": 9,
+        "orderId": 7,
+        "customerId": 3,
+        "customerName": "Demo Customer",
+        "distributor": { "id": 2, "name": "Kadikoy Collectibles" },
+        "status": "processing",
+        "completed": false,
+        "deliveryAddress": "Orta Mahalle, Tuzla, Istanbul",
+        "orderedAt": "2026-11-24T09:12:00.000Z",
+        "updatedAt": "2026-11-24T09:12:00.000Z",
+        "totalPrice": 259.8,
+        "items": [
+          {
+            "deliveryId": 14,
+            "productId": 12,
+            "productName": "Charizard ex",
+            "quantity": 2,
+            "totalPrice": 259.8
+          }
+        ]
+      }
+    ],
+    "pagination": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
+  }
+}
+```
+
+### `PATCH /api/shipments/:id/status`
+
+Body: `{ "status": "in_transit" }` or `{ "status": "delivered" }`. Response **200** `{ "data": { "shipment": { ...as in the list } } }`. A shipment follows the same steps and answers as an order (table below, with "shipment" in the messages). A shipment of a cancelled order gives `409 The order of this shipment was cancelled`.
+
+The order's status follows its shipments:
+
+| Shipments                            | Order status |
+| ------------------------------------ | ------------ |
+| none shipped yet                     | `processing` |
+| at least one on the way or delivered | `in_transit` |
+| every one delivered                  | `delivered`  |
+
+So the customer can no longer cancel once any part has left the shop, and "My orders" shows the order as delivered only when every card has arrived. The shipment and the order change in one transaction with the order row locked, so a customer's cancel at the same moment cannot also win.
 
 ### `PATCH /api/orders/:id/status`
+
+Moves the order and all its shipments one step together (useful for an order with one distributor). An order whose shipments are at different steps gives `409 This order is partly shipped; update its shipments one by one`.
 
 Body: `{ "status": "in_transit" }` or `{ "status": "delivered" }`. Response **200** `{ "data": { "order": { id, userId, status, totalPrice, deliveryAddress, createdAt, updatedAt } } }`.
 
@@ -427,7 +492,11 @@ An order only moves forward, one step at a time: `processing → in_transit → 
 | `status` is `processing`, `cancelled` or else | `400` (cancelling is the customer's own action)              |
 | Unknown order                                 | `404 Order not found`                                        |
 
-The update is one `UPDATE ... WHERE id = ? AND status = ?`, so a status change and a customer's cancel can never both succeed.
+The update runs with the order row locked, so a status change and a customer's cancel can never both succeed.
+
+### Returns and reviews follow the shipments
+
+A card can be **reviewed** (`POST /api/reviews`) and **returned** (`POST /api/orders/:id/return`) once its own shipment is delivered, even while another distributor's shipment of the same order is still on the way. A return without `items` asks for every delivered card; naming a card that has not arrived gives `409 Order item N has not been delivered yet`. Cards with no shipment use the order's status.
 
 ## Wish list API (customer)
 
