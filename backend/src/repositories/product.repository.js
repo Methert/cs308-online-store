@@ -34,20 +34,26 @@ function escapeLikePattern(text) {
  * Builds the Prisma "where" of a product list.
  * @param {object} filters
  * @param {string} [filters.q]           text searched in the name and the description (req. 7)
+ * @param {boolean} [filters.searchDescriptions]  the shop's "Include descriptions" box: true
+ *   also searches the description and the card set's name ("Base Set"); false: names only
  * @param {number} [filters.categoryId]  only this card set
  * @param {'active'|'inactive'|'all'} [filters.status]  removed products are "inactive"
  */
-function buildProductWhere({ q, categoryId, status = 'active' } = {}) {
+function buildProductWhere({ q, searchDescriptions = true, categoryId, status = 'active' } = {}) {
   const where = {};
   if (status === 'active') where.isActive = true;
   if (status === 'inactive') where.isActive = false;
   if (categoryId !== undefined) where.categoryId = categoryId;
   if (q) {
     const contains = escapeLikePattern(q);
-    where.OR = [
-      { name: { contains, mode: 'insensitive' } },
-      { description: { contains, mode: 'insensitive' } },
-    ];
+    where.OR = [{ name: { contains, mode: 'insensitive' } }];
+    if (searchDescriptions) {
+      where.OR.push(
+        { description: { contains, mode: 'insensitive' } },
+        // The set is part of how a card is described, even when its text leaves it out.
+        { category: { name: { contains, mode: 'insensitive' } } },
+      );
+    }
   }
   return where;
 }
@@ -145,8 +151,16 @@ function createProductRepository(prisma) {
      * @returns {Promise<{ items: object[], total: number }>} total = all matches, not just
      *   this page
      */
-    async list({ q, categoryId, status, sort = 'name_asc', skip = 0, take = 20 }) {
-      const where = buildProductWhere({ q, categoryId, status });
+    async list({
+      q,
+      searchDescriptions = true,
+      categoryId,
+      status,
+      sort = 'name_asc',
+      skip = 0,
+      take = 20,
+    }) {
+      const where = buildProductWhere({ q, searchDescriptions, categoryId, status });
       if (sort === 'popularity') return listByPopularity(where, skip, take);
       if (PRICE_DIRECTION[sort]) {
         return listByDiscountedPrice(where, skip, take, PRICE_DIRECTION[sort]);
