@@ -36,6 +36,9 @@ const MANAGER_ROUTES = [
   ['get', '/api/invoices?from=2026-12-01&to=2026-12-31', [SM, PM]],
   ['get', '/api/invoices/1', [SM, PM]],
   ['get', '/api/invoices/1/pdf', [SM, PM]],
+  // Shipments (Sprint 4 Review)
+  ['get', '/api/shipments', [PM]],
+  ['patch', '/api/shipments/1/status', [PM]],
 ];
 
 // Every (route, role) pair, so each one shows up as its own test line.

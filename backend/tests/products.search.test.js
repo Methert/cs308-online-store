@@ -39,6 +39,47 @@ describe('search (?q=)', () => {
     expect(names(res)).toEqual(['Charmander']);
   });
 
+  // Sprint 4 Review: the shop's "Include descriptions" box, e.g. searching "Base Set".
+  test('finds the cards of a set by the set name ("Base Set")', async () => {
+    const { app } = await setup();
+
+    // None of these cards has "Base Set" in its name or its description text.
+    const res = await request(app).get(`/api/products?q=${encodeURIComponent('base set')}`);
+
+    expect(names(res)).toEqual(['Blastoise', 'Charizard']);
+  });
+
+  test('descriptions=false searches card names only', async () => {
+    const { app } = await setup();
+
+    const setName = await request(app).get('/api/products?q=base%20set&descriptions=false');
+    const descriptionWord = await request(app).get('/api/products?q=lizard&descriptions=false');
+    const cardName = await request(app).get('/api/products?q=pikachu&descriptions=false');
+
+    expect(names(setName)).toEqual([]);
+    expect(names(descriptionWord)).toEqual([]);
+    expect(names(cardName)).toEqual(['Pikachu']);
+  });
+
+  test('descriptions=true is the default', async () => {
+    const { app } = await setup();
+
+    const res = await request(app).get('/api/products?q=lizard&descriptions=true');
+
+    expect(names(res)).toEqual(['Charmander']);
+  });
+
+  test('descriptions must be true or false', async () => {
+    const { app } = await setup();
+
+    const res = await request(app).get('/api/products?q=pika&descriptions=yes');
+
+    expect(res.status).toBe(400);
+    expect(res.body.details).toEqual([
+      { field: 'descriptions', message: 'descriptions must be true or false' },
+    ]);
+  });
+
   test('ignores letter case', async () => {
     const { app } = await setup();
 
