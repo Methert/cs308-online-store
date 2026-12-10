@@ -10,7 +10,10 @@ function createReviewService({ reviewRepository }) {
       if (orderItem.order.userId !== userId) {
         throw new AppError(403, 'You can only review your own purchases');
       }
-      if (orderItem.order.status !== 'delivered') {
+      // A card can be reviewed once ITS shipment is delivered (Sprint 4 Review, Berat). Cards of
+      // an order placed before shipments existed have none, so the order's status is used.
+      const deliveryStatus = orderItem.shipment?.status ?? orderItem.order.status;
+      if (deliveryStatus !== 'delivered') {
         throw new AppError(403, 'Products must be delivered before you can rate or comment');
       }
       if (orderItem.review) {
