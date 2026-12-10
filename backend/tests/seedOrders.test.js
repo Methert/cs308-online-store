@@ -83,6 +83,8 @@ describe('seedDemoOrders writes invoice PDFs', () => {
             }),
           },
           invoice: { create: jest.fn() },
+          // No order items here, so no shipments are made (shipments have their own tests).
+          orderItem: { findMany: jest.fn(async () => []) },
         }),
       ),
     };

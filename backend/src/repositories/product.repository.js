@@ -5,9 +5,10 @@ const { AppError } = require('../utils/AppError');
 const { discountedPrice } = require('../utils/pricing');
 const { mapPrismaError } = require('./prismaErrors');
 
-// Every product is returned together with its card set (category).
+// Every product is returned together with its card set (category) and its distributor's name.
 const WITH_CATEGORY = {
   category: { select: { id: true, name: true, setCode: true, series: true } },
+  distributor: { select: { name: true } },
 };
 
 // Sort orders of the product list. The id at the end makes the order stable when two products
@@ -52,6 +53,21 @@ function buildProductWhere({ q, categoryId, status = 'active' } = {}) {
 }
 
 function createProductRepository(prisma) {
+  // The API takes the distributor's name; the products table keeps the id of a distributors
+  // row. A new name creates its distributor row.
+  async function withDistributorId(data) {
+    if (data.distributor === undefined) return data;
+    const { distributor, ...rest } = data;
+    const name = distributor.trim();
+    const row = await prisma.distributor.upsert({
+      where: { name },
+      update: {},
+      create: { name },
+      select: { id: true },
+    });
+    return { ...rest, distributorId: row.id };
+  }
+
   // Copies sold per product: the sum of the quantities in orders that were not cancelled.
   // This is what "popularity" means in this shop (requirement 7).
   async function soldCounts(productIds) {
@@ -151,7 +167,10 @@ function createProductRepository(prisma) {
 
     async create(data) {
       try {
-        const product = await prisma.product.create({ data, include: WITH_CATEGORY });
+        const product = await prisma.product.create({
+          data: await withDistributorId(data),
+          include: WITH_CATEGORY,
+        });
         return { ...product, soldCount: 0 };
       } catch (err) {
         throw mapPrismaError(err, { entity: 'Product' });
@@ -161,7 +180,7 @@ function createProductRepository(prisma) {
     // Returns null if there is no product with this id.
     async update(id, data) {
       try {
-        await prisma.product.update({ where: { id }, data });
+        await prisma.product.update({ where: { id }, data: await withDistributorId(data) });
       } catch (err) {
         if (err && err.code === 'P2025') return null;
         throw mapPrismaError(err, { entity: 'Product' });

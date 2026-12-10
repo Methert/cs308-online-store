@@ -4,7 +4,10 @@
 // The product is returned with its card set, like everywhere else in the shop.
 const WITH_PRODUCT = {
   product: {
-    include: { category: { select: { id: true, name: true, setCode: true, series: true } } },
+    include: {
+      category: { select: { id: true, name: true, setCode: true, series: true } },
+      distributor: { select: { name: true } },
+    },
   },
 };
 
