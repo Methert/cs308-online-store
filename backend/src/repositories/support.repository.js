@@ -70,12 +70,17 @@ function createSupportRepository(prisma) {
       return this.findConversationById(id);
     },
 
-    closeConversation(id) {
-      return prisma.supportConversation.update({
-        where: { id },
-        data: { status: 'closed', closedAt: new Date() },
-        include: conversationInclude,
+   async closeConversation(id) {
+      const now = new Date();
+      await prisma.supportConversation.updateMany({
+        where: { id, claimedAt: null },
+        data: { status: 'closed', claimedAt: now, closedAt: now },
       });
+      await prisma.supportConversation.updateMany({
+        where: { id, claimedAt: { not: null }, closedAt: null },
+        data: { status: 'closed', closedAt: now },
+      });
+      return this.findConversationById(id);
     },
 
     createMessage({ conversationId, senderType, senderId = null, body }) {
