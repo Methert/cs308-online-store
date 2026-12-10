@@ -53,13 +53,21 @@ describe('buildProductWhere', () => {
     expect(buildProductWhere({})).toEqual({ isActive: true });
   });
 
-  test('searches the name OR the description, ignoring case', () => {
+  test('searches the name OR the description OR the set name, ignoring case', () => {
     expect(buildProductWhere({ q: 'pika' })).toEqual({
       isActive: true,
       OR: [
         { name: { contains: 'pika', mode: 'insensitive' } },
         { description: { contains: 'pika', mode: 'insensitive' } },
+        { category: { name: { contains: 'pika', mode: 'insensitive' } } },
       ],
+    });
+  });
+
+  test('with "Include descriptions" off, searches names only', () => {
+    expect(buildProductWhere({ q: 'base set', searchDescriptions: false })).toEqual({
+      isActive: true,
+      OR: [{ name: { contains: 'base set', mode: 'insensitive' } }],
     });
   });
 

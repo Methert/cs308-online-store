@@ -141,6 +141,18 @@ const sortOption = z.preprocess(
     .default(DEFAULT_SORT),
 );
 
+// ?descriptions=true|false, the shop's "Include descriptions" box (Sprint 4 Review).
+// true: the search text is looked for in the name, the description and the card set's name
+// (so "Base Set" finds the Base Set cards). false: names only. Default true, as before.
+const descriptionsFlag = z.preprocess(
+  emptyToUndefined,
+  z
+    .enum(['true', 'false'], { error: 'descriptions must be true or false' })
+    .optional()
+    .default('true')
+    .transform((value) => value === 'true'),
+);
+
 const categoryFilter = z.preprocess(
   emptyToUndefined,
   z
@@ -159,6 +171,7 @@ const paging = {
 // GET /api/products
 const productListQuerySchema = z.object({
   q: searchText,
+  descriptions: descriptionsFlag,
   categoryId: categoryFilter,
   sort: sortOption,
   ...paging,
@@ -167,6 +180,7 @@ const productListQuerySchema = z.object({
 // GET /api/categories/:id/products (the category comes from the URL)
 const categoryProductsQuerySchema = z.object({
   q: searchText,
+  descriptions: descriptionsFlag,
   sort: sortOption,
   ...paging,
 });

@@ -36,15 +36,17 @@ function createInMemoryCatalog() {
     soldCount: sales.get(product.id) ?? 0,
   });
 
-  function matches(product, { q, categoryId, status = 'active' }) {
+  function matches(product, { q, searchDescriptions = true, categoryId, status = 'active' }) {
     if (status === 'active' && !product.isActive) return false;
     if (status === 'inactive' && product.isActive) return false;
     if (categoryId !== undefined && product.categoryId !== categoryId) return false;
     if (q) {
       const needle = q.toLowerCase();
+      if (product.name.toLowerCase().includes(needle)) return true;
+      if (!searchDescriptions) return false;
+      const setName = categories.find((c) => c.id === product.categoryId)?.name ?? '';
       return (
-        product.name.toLowerCase().includes(needle) ||
-        product.description.toLowerCase().includes(needle)
+        product.description.toLowerCase().includes(needle) || setName.toLowerCase().includes(needle)
       );
     }
     return true;
@@ -57,8 +59,18 @@ function createInMemoryCatalog() {
   }
 
   const productRepository = {
-    async list({ q, categoryId, status, sort = 'name_asc', skip = 0, take = 20 }) {
-      const found = products.filter((p) => matches(p, { q, categoryId, status }));
+    async list({
+      q,
+      searchDescriptions = true,
+      categoryId,
+      status,
+      sort = 'name_asc',
+      skip = 0,
+      take = 20,
+    }) {
+      const found = products.filter((p) =>
+        matches(p, { q, searchDescriptions, categoryId, status }),
+      );
       const compare =
         sort === 'popularity'
           ? (a, b) => (sales.get(b.id) ?? 0) - (sales.get(a.id) ?? 0) || a.id - b.id

@@ -219,9 +219,16 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
     const id     = parseOrderId(req.params.id);
     const reason = req.body.reason || null;
 
-    const order = await prisma.order.findUnique({ where: { id } });
+    const order = await prisma.order.findUnique({
+      where:   { id },
+      include: { shipments: { select: { status: true } } },
+    });
     if (!order || order.userId !== req.user.id) throw new AppError(404, 'Order not found');
-    if (order.status !== 'delivered') {
+    // Shipments (Sprint 4 Review, Berat): cards can be returned once THEIR shipment is
+    // delivered, even if another distributor's shipment of the order is still on the way.
+    const anyDelivered = order.status === 'delivered'
+      || (order.shipments ?? []).some((shipment) => shipment.status === 'delivered');
+    if (!anyDelivered) {
       throw new AppError(409, 'Only delivered orders can be returned');
     }
     if (Date.now() - new Date(order.createdAt).getTime() > THIRTY_DAYS_MS) {
@@ -234,20 +241,29 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
       await tx.$queryRaw`SELECT id FROM order_items WHERE order_id = ${id} FOR UPDATE`;
       const lines = await tx.orderItem.findMany({
         where:   { orderId: id },
-        include: { returnRequests: { where: { status: { in: ['requested', 'approved'] } } } },
+        include: {
+          returnRequests: { where: { status: { in: ['requested', 'approved'] } } },
+          shipment:       { select: { status: true } },
+        },
       });
-      // How many cards of each line can still be returned.
+      // How many cards of each line can still be returned, and whether the line has arrived
+      // (its shipment's status; the order's for a line without a shipment).
       const returnable = new Map(
         lines.map((line) => [
           line.id,
-          { line, left: line.quantity - line.returnRequests.reduce((sum, r) => sum + r.quantity, 0) },
+          {
+            line,
+            left: line.quantity - line.returnRequests.reduce((sum, r) => sum + r.quantity, 0),
+            delivered: (line.shipment?.status ?? order.status) === 'delivered',
+          },
         ]),
       );
 
-      // Selective return: the lines and quantities the customer chose, or everything left.
+      // Selective return: the lines and quantities the customer chose, or everything left that
+      // has been delivered.
       const wanted = req.body.items
         ?? [...returnable.values()]
-          .filter(({ left }) => left > 0)
+          .filter(({ left, delivered }) => left > 0 && delivered)
           .map(({ line, left }) => ({ orderItemId: line.id, quantity: left }));
       if (wanted.length === 0) {
         throw new AppError(409, 'Every card on this order is already being returned');
@@ -257,6 +273,7 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
       for (const { orderItemId, quantity } of wanted) {
         const entry = returnable.get(orderItemId);
         if (!entry) throw new AppError(400, `Order item ${orderItemId} is not on this order`);
+        if (!entry.delivered) throw new AppError(409, `Order item ${orderItemId} has not been delivered yet`);
         if (seen.has(orderItemId)) throw new AppError(400, `Order item ${orderItemId} is listed twice`);
         seen.add(orderItemId);
         if (quantity > entry.left) {

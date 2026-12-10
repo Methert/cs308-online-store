@@ -5,6 +5,8 @@ function createReviewRepository(prisma) {
         where: { id: orderItemId },
         include: {
           order: { select: { userId: true, status: true } },
+          // The card's own shipment (Sprint 4 Review, Berat): part of an order can arrive first.
+          shipment: { select: { status: true } },
           review: { select: { id: true } },
         },
       });
