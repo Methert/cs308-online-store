@@ -128,22 +128,38 @@ model Product {
   cost            Decimal?      @db.Decimal(10, 2)
   // For a second-hand card: the authenticity and condition guarantee.
   warrantyStatus  String        @map("warranty_status")
-  distributor     String
+  // The seller that ships this card. The API still reads and writes the distributor's name.
+  distributorId   Int           @map("distributor_id")
   imageUrl        String?       @map("image_url")
   // Removed products stay in the table so old orders keep their history.
   isActive        Boolean       @default(true) @map("is_active")
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
-  category   Category       @relation(fields: [categoryId], references: [id])
-  cartItems  CartItem[]
-  orderItems OrderItem[]
-  reviews    Review[]
-  wishedBy   WishListItem[]
+  category    Category       @relation(fields: [categoryId], references: [id])
+  distributor Distributor    @relation(fields: [distributorId], references: [id])
+  cartItems   CartItem[]
+  orderItems  OrderItem[]
+  reviews     Review[]
+  wishedBy    WishListItem[]
 
   @@index([categoryId])
+  @@index([distributorId])
   @@index([rarity])
   @@map("products")
+}
+
+// A seller whose cards the shop lists. One bag can hold cards from several distributors; each
+// distributor ships its part of an order as one shipment.
+model Distributor {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  products  Product[]
+  shipments Shipment[]
+
+  @@map("distributors")
 }
 
 // A guest cart has a guestToken and no user; after login it is attached to the user (requirement 4).
@@ -181,14 +197,37 @@ model Order {
   createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz
 
-  user    User        @relation(fields: [userId], references: [id])
-  items   OrderItem[]
-  payment Payment?
-  invoice Invoice?
+  user      User        @relation(fields: [userId], references: [id])
+  items     OrderItem[]
+  shipments Shipment[]
+  payment   Payment?
+  invoice   Invoice?
 
   @@index([userId])
   @@index([status])
   @@map("orders")
+}
+
+// The part of an order that one distributor sends: one shipment per distributor in the order.
+// Each shipment moves through processing, in-transit and delivered on its own, so an order can
+// be partly delivered. A trigger in the migration keeps every order item in a shipment of the
+// same order and of its product's distributor.
+model Shipment {
+  id            Int         @id @default(autoincrement())
+  orderId       Int         @map("order_id")
+  distributorId Int         @map("distributor_id")
+  status        OrderStatus @default(processing)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  order       Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  distributor Distributor @relation(fields: [distributorId], references: [id])
+  items       OrderItem[]
+
+  @@unique([orderId, distributorId])
+  @@index([distributorId])
+  @@index([status])
+  @@map("shipments")
 }
 
 // The mock bank's approval for an order (requirements 4 and 15). Only approved payments are
@@ -230,20 +269,24 @@ model Invoice {
 // migration SQL (Prisma does not manage views). Query it with prisma.$queryRaw.
 
 model OrderItem {
-  id        Int     @id @default(autoincrement())
-  orderId   Int     @map("order_id")
-  productId Int     @map("product_id")
-  quantity  Int
+  id         Int     @id @default(autoincrement())
+  orderId    Int     @map("order_id")
+  productId  Int     @map("product_id")
+  quantity   Int
   // The price actually paid, after any discount. Refunds use this value (requirement 16).
-  unitPrice Decimal @map("unit_price") @db.Decimal(10, 2)
+  unitPrice  Decimal @map("unit_price") @db.Decimal(10, 2)
+  // The shipment that carries this item. Empty only until the order code creates shipments.
+  shipmentId Int?    @map("shipment_id")
 
   order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product        Product         @relation(fields: [productId], references: [id])
+  shipment       Shipment?       @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
   review         Review?
   returnRequests ReturnRequest[]
 
   @@index([orderId])
   @@index([productId])
+  @@index([shipmentId])
   @@map("order_items")
 }
 

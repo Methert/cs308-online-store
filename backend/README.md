@@ -77,7 +77,11 @@ The demo customer gets four orders, each with a payment and an invoice, so every
 | `SEED-3`       | in_transit | 3 days ago  | an open row on the delivery list                         |
 | `SEED-4`       | processing | 1 day ago   | cancelling an order                                      |
 
-They use the first five in-stock cards by stock code and do not lower stock. Running the seed again skips orders that already exist. Each demo invoice gets its PDF in `public/invoices`, made like a real one; that folder is not in git, so on another machine the seed writes the missing PDFs again. The code is in `prisma/seed-orders.js`.
+They use the first five in-stock cards by stock code and do not lower stock. Running the seed again skips orders that already exist. Each demo invoice gets its PDF in `public/invoices`, made like a real one; that folder is not in git, so on another machine the seed writes the missing PDFs again. Every order also gets one shipment per distributor. The code is in `prisma/seed-orders.js`.
+
+### Sample reviews (also `npm run db:seed`)
+
+Three sample customers (`elif.reviewer@`, `mert.reviewer@` and `zeynep.reviewer@pokeshop.test`) each get one delivered order (`SEED-R1` to `SEED-R3`) and review its cards, so card pages show ratings and comments. Most comments are approved by the product manager; one is still pending and one was rejected, so the comment approval screen has something to show. Their passwords are random: nobody signs in with them. The code is in `prisma/seed-reviews.js`.
 
 ## Schema changes
 
@@ -99,6 +103,14 @@ The schema is in [prisma/schema.prisma](prisma/schema.prisma) and is owned by Ah
 - `products.discount_percent`: whole percent from 0 (no discount) to 90, set by the sales manager (requirement 11).
 - The customer pays `round(price × (100 − discount_percent) / 100, 2)`. When an order is placed, store that discounted price in `order_items.unit_price`: refunds (requirement 16) and revenue use it.
 - Telling wish-list users about a new discount is done by the discount API: `wish_list_items` has the users for each card. See "Discount API" below.
+
+### Distributors and shipments
+
+- `distributors`: the sellers whose cards the shop lists. `products.distributor_id` points at one. The API still reads and writes the distributor's **name** (`"distributor": "Anatolia TCG Supply"`); a new name creates its row. The seed spreads the catalog over three made-up distributors.
+- `shipments`: the part of an order that one distributor sends, one per distributor in the order (unique `order_id` + `distributor_id`). Each has its own `status` (`processing`, `in_transit`, `delivered`, `cancelled`), so an order can be partly delivered.
+- `order_items.shipment_id`: the shipment that carries the item. A trigger only allows a shipment of the same order and of the product's distributor.
+- Placing an order: after the order items are created, call `createShipmentsForOrder(tx, orderId)` from `src/db/shipments.js` in the same transaction. Until the order code does this, new orders have items without a shipment (`shipment_id` is empty).
+- Existing orders: the migration gave each one a shipment per distributor with the order's status.
 
 ### Support chat tables
 

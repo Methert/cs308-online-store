@@ -81,7 +81,7 @@ async function main() {
     for (let round = 1; round <= ROUNDS; round += 1) {
       const card = await prisma.product.create({
         data: {
-          categoryId: category.id,
+          category: { connect: { id: category.id } },
           name: `Last card ${round}`,
           model: '1/1',
           serialNumber: `CONC-${run}-${round}`,
@@ -90,7 +90,7 @@ async function main() {
           stockQuantity: 1,
           price: 10,
           warrantyStatus: 'none',
-          distributor: 'none',
+          distributor: { connectOrCreate: { where: { name: 'Concurrency check' }, create: { name: 'Concurrency check' } } },
         },
       });
       // Every buyer has the last copy in their cart.
