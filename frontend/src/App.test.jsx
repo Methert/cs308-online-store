@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import { api, customer, deferred, failure, guestId, success } from './test/api-fixture.js';
 import { readyBag, renderShop } from './test/render-shop.jsx';
 import { AUTH_KEY, GUEST_KEY } from './state/storage.js';
+import { loadCatalog, resetCatalog } from './state/catalog.js';
 
 async function fillLogin(user, password = 'Customer123') {
   await user.type(await screen.findByLabelText('Email address'), customer.email);
@@ -31,6 +32,23 @@ test('rarity and price sorting still work with API products', async () => {
   await user.click(screen.getByRole('button', { name: 'Special illustration rare', exact: true }));
   await user.selectOptions(screen.getByRole('combobox', { name: 'Sort cards' }), 'low');
   expect(screen.getAllByRole('heading', { level: 3 }).map(node => node.textContent)).toEqual(['Venusaur ex', 'Blastoise ex', 'Charizard ex']);
+});
+
+test('shop price sorting uses the price the customer pays in both directions', async () => {
+  const user = userEvent.setup();
+  const base = api.products[0];
+  api.products = [
+    { ...base, id: 901, serialNumber: 'REGULAR-NM', name: 'Regular card', price: 10, discountedPrice: 10 },
+    { ...base, id: 902, serialNumber: 'SALE-NM', name: 'Sale card', price: 50, discountPercent: 90, discountedPrice: 5 },
+  ];
+  renderShop();
+  await act(() => loadCatalog());
+  const sort = screen.getByRole('combobox', { name: 'Sort cards' });
+  const names = () => screen.getAllByRole('heading', { level: 3 }).map(node => node.textContent);
+  await user.selectOptions(sort, 'low');
+  expect(names()).toEqual(['Sale card', 'Regular card']);
+  await user.selectOptions(sort, 'high');
+  expect(names()).toEqual(['Regular card', 'Sale card']);
 });
 
 test('sign-in submits to auth API, displays the returned name, and restores the server bag after refresh', async () => {
@@ -180,8 +198,38 @@ test('missing card detail shows availability feedback rather than stale product 
   api.overrides.set('GET /api/products/173', failure('Product not found', 404));
   renderShop();
   await readyBag(0);
-  await user.click(screen.getByRole('button', { name: 'View Pikachu details' }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Pikachu' }));
-  expect(await dialog.findByText('This card is no longer available.')).toBeTruthy();
-  expect(dialog.queryByRole('button', { name: 'Add to bag: Pikachu' })).toBeNull();
+  const link = screen.getByRole('link', { name: 'View Pikachu details' });
+  expect(link.getAttribute('href')).toBe('/cards/pikachu/SV03.5-173-NM');
+  await user.click(link);
+  expect(await screen.findByText('This card is no longer available.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Add to bag: Pikachu' })).toBeNull();
+});
+
+test('a card URL opens its own page without going through the catalog', async () => {
+  const user = userEvent.setup();
+  resetCatalog();
+  renderShop('/cards/pikachu/SV03.5-173-NM');
+  expect(await screen.findByRole('heading', { name: 'Pikachu', level: 1 })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Shop singles' })).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(api.calls.some(call => call.path === '/api/products/173')).toBe(true);
+  await user.click(screen.getByRole('link', { name: 'Back to shop' }));
+  expect(screen.getByRole('heading', { name: 'Shop singles' })).toBeTruthy();
+});
+
+test('two editions with the same name have distinct links that resolve the matching listing', async () => {
+  const user = userEvent.setup();
+  const pikachu = api.products.find(product => product.id === 173);
+  api.products.push({
+    ...pikachu, id: 900, serialNumber: 'SV03.5/173-EX', condition: 'excellent', stockQuantity: 1,
+  });
+  await act(() => loadCatalog());
+  renderShop();
+  const links = screen.getAllByRole('link', { name: 'View Pikachu details' });
+  expect(links.map(link => link.getAttribute('href'))).toEqual([
+    '/cards/pikachu/SV03.5-173-NM', '/cards/pikachu/SV03.5~2F173-EX',
+  ]);
+  await user.click(links[1]);
+  expect(await screen.findByText('SV03.5/173-EX')).toBeTruthy();
+  expect(api.calls.some(call => call.path === '/api/products/900')).toBe(true);
 });

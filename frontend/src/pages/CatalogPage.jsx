@@ -2,7 +2,7 @@ import { ProductCard } from '../components/ProductCard.jsx';
 import { loadCatalog, rarityLabel, useCatalog } from '../state/catalog.js';
 import { Loading, RequestError } from '../components/RequestState.jsx';
 
-export function CatalogPage({ filters, onFilters, onDetails }) {
+export function CatalogPage({ filters, onFilters }) {
   const { cards, source, error } = useCatalog();
   // One filter button per rarity the shop actually has, in the order the cards come.
   const rarities = new Map(cards.map(card => [card.rarity, rarityLabel(card)]));
@@ -48,7 +48,7 @@ export function CatalogPage({ filters, onFilters, onDetails }) {
     {source === 'error' && <RequestError message={`We could not load the shop. ${error}`} onRetry={() => loadCatalog()} />}
     {source === 'api' && <p className="result-count" role="status">{results.length} {results.length === 1 ? 'card' : 'cards'}</p>}
     <div className="product-grid">
-      {results.map(card => <ProductCard key={card.id} card={card} onDetails={onDetails} />)}
+      {results.map(card => <ProductCard key={card.id} card={card} />)}
     </div>
     {source === 'api' && !results.length && <div className="empty">
       <h3>{cards.length ? 'No cards found' : 'No cards available yet'}</h3>

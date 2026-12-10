@@ -81,6 +81,11 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .order-bottom strong { color: var(--ink); font-size: 1.125rem; }
 .order-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
 .order-card .account-error { margin-top: 10px; }
+.order-return { margin-top: 14px; }
+.order-return > [role="status"] { margin-bottom: 10px; }
+.return-fields { display: grid; gap: 12px; margin-top: 12px; }
+.return-fields legend { padding: 6px 0; font-weight: 600; }
+.return-fields .add { justify-self: start; }
 
 /* management */
 .tabs { margin: 22px 0 8px; padding-bottom: 13px; border-bottom: 1px solid var(--border); }

@@ -19,10 +19,11 @@ export function createApiFixture() {
   const fixture = {
     products: cards.map(card => ({
       ...card, price: card.price / 100, stockQuantity: card.stock, condition: 'near_mint', model: `${card.id}/165`,
+      serialNumber: `SV03.5-${card.id}-NM`,
       category: { name: '151', setCode: 'sv03.5' }, imageUrl: null,
     })),
     guestCarts: new Map([[guestId, []]]), accountCarts: new Map([[customer.id, []]]),
-    users: new Map([[`token:${customer.id}`, customer]]), reviews: new Map(), submittedIds: [],
+    users: new Map([[`token:${customer.id}`, customer]]), reviews: new Map(), submittedIds: [], wishlists: new Map(),
     overrides: new Map(), calls: [],
     orders: [
       { id: 1001, userId: 99, status: 'delivered', createdAt: '2026-10-28T14:20:00Z', totalPrice: 68.70, deliveryAddress: '12 Sample Street, Istanbul 34710',
@@ -56,7 +57,15 @@ export function createApiFixture() {
     fixture.calls.push(context);
     const override = fixture.overrides.get(`${method} ${path}`);
     if (override) return typeof override === 'function' ? override(context) : override;
-    if (path === '/api/auth/me') return user ? success({ user }) : failure('Token is invalid or expired', 401);
+    if (path === '/api/auth/me') {
+      if (!user) return failure('Token is invalid or expired', 401);
+      if (method === 'PATCH') {
+        const updated = { ...user, ...body };
+        fixture.users.set(token, updated);
+        return success({ user: updated });
+      }
+      return success({ user });
+    }
     if (path === '/api/auth/login') {
       if (body.email !== customer.email || body.password !== 'Customer123') return failure('Invalid email or password', 401);
       return success({ user: customer, token: `token:${customer.id}` });
@@ -72,6 +81,23 @@ export function createApiFixture() {
       return product ? success({ product }) : failure('Product not found', 404);
     }
     if (token && !user) return failure('Token is invalid or expired', 401);
+    if (path === '/api/wishlist' || path.startsWith('/api/wishlist/')) {
+      if (!user) return failure('Authentication required', 401);
+      if (user.role !== 'customer') return failure('Forbidden', 403);
+      const ids = fixture.wishlists.get(user.id) ?? [];
+      const item = productId => ({ productId, product: fixture.products.find(product => product.id === productId) });
+      if (method === 'GET') return success({ items: ids.map(item).filter(row => row.product) });
+      if (method === 'DELETE') {
+        const id = Number(path.split('/').at(-1));
+        fixture.wishlists.set(user.id, ids.filter(productId => productId !== id));
+        return response(null, 204);
+      }
+      const row = item(body.productId);
+      if (!row.product) return failure('Product not found', 404);
+      if (ids.includes(row.productId)) return success({ item: row });
+      fixture.wishlists.set(user.id, [row.productId, ...ids]);
+      return success({ item: row }, 201);
+    }
     if (path.startsWith('/api/cart')) {
       if (path === '/api/cart/merge') {
         if (!user) return failure('Authentication required', 401);

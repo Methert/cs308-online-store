@@ -83,7 +83,6 @@ test('only a processing order can be cancelled and it asks first', async () => {
   expect(await within(order).findByText('This order was cancelled.')).toBeTruthy();
   expect(within(order).getByText('Cancelled', { selector: 'span' })).toBeTruthy();
   expect(within(order).queryByRole('button', { name: 'Cancel order #1004' })).toBeNull();
-  // the product dialog repeats the same message, so look at the toast only
   await waitFor(() => expect(document.querySelector('.toast').textContent).toBe('Order #1004 was cancelled.'));
   expect(confirm).toHaveBeenCalledTimes(2);
   expect(api.calls.find(call => call.method === 'PUT').options.headers.Authorization).toBe('Bearer token:99');
