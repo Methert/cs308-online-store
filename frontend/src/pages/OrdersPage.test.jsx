@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { api, customer, deferred, failure, success } from '../test/api-fixture.js';
 import { readyBag, renderShop } from '../test/render-shop.jsx';
+import { loadCatalog } from '../state/catalog.js';
 
 // the sample orders are delivered, in transit and cancelled, so add one that can still be cancelled
 function addProcessingOrder() {
@@ -30,11 +31,53 @@ test('API orders are shown newest first with server status and decimal totals', 
   api.signIn();
   renderShop('/orders');
   const orders = await screen.findAllByRole('article');
-  expect(orders.map(order => within(order).getByRole('heading').textContent)).toEqual(['Order #1003', 'Order #1002', 'Order #1001']);
+  expect(orders.map(order => within(order).getByRole('heading', { level: 2 }).textContent)).toEqual(['Order #1003', 'Order #1002', 'Order #1001']);
   expect(within(orders[0]).getByText('This order was cancelled.')).toBeTruthy();
   expect(within(orders[1]).getByText('In transit', { selector: 'li' }).getAttribute('aria-current')).toBe('step');
   expect(within(orders[2]).getByText('$68.70')).toBeTruthy();
   expect(api.calls.find(call => call.path === '/api/orders').options.headers.Authorization).toBe('Bearer token:99');
+});
+
+test('a split order lists each shipment under its distributor with its own status', async () => {
+  api.signIn();
+  const order = api.orders[0];
+  order.status = 'in_transit';
+  order.shipments = [
+    { id: 21, status: 'delivered', distributor: { name: 'Anatolia TCG Supply' } },
+    { id: 22, status: 'processing', distributor: { name: 'Kadikoy Collectibles' } },
+  ];
+  order.items[0].shipmentId = 21;
+  order.items[1].shipmentId = 22;
+  order.items.push({ id: 506, productId: 173, quantity: 1, unitPrice: 5, product: { name: 'Pikachu' }, shipmentId: 21 });
+  renderShop('/orders');
+
+  const arrived = within(await screen.findByRole('region', { name: 'Anatolia TCG Supply' }));
+  expect(arrived.getByText('Shipment #21')).toBeTruthy();
+  expect(arrived.getByText('Delivered')).toBeTruthy();
+  expect(arrived.getByText('Bulbasaur × 1')).toBeTruthy();
+  expect(arrived.getByText('Pikachu × 1')).toBeTruthy();
+  expect(arrived.queryByText('Mew ex × 2')).toBeNull();
+
+  const waiting = within(screen.getByRole('region', { name: 'Kadikoy Collectibles' }));
+  expect(waiting.getByText('Processing')).toBeTruthy();
+  expect(waiting.getByText('Mew ex × 2')).toBeTruthy();
+});
+
+test('missing shipment metadata is labeled without copying the overall order status', async () => {
+  api.signIn();
+  api.products.find(product => product.id === 166).distributor = 'Anatolia TCG Supply';
+  await act(() => loadCatalog());
+  const order = api.orders[0];
+  order.items[0].shipmentId = 21;
+  renderShop('/orders');
+
+  const group = within(await screen.findByRole('region', { name: 'Current distributor: Anatolia TCG Supply' }));
+  expect(group.getByText('Shipment #21')).toBeTruthy();
+  expect(group.getByText('Shipment status unavailable')).toBeTruthy();
+  expect(group.queryByText('Delivered')).toBeNull();
+  const unassigned = within(screen.getAllByRole('region', { name: 'Distributor unavailable' })
+    .find(region => within(region).queryByText('Mew ex × 2')));
+  expect(unassigned.queryByText('Shipment status unavailable')).toBeNull();
 });
 
 test('status filters distinguish no matching orders from an empty history', async () => {

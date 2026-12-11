@@ -93,8 +93,12 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .order-steps li { padding-top: 8px; border-top: 4px solid var(--border); color: var(--muted); font-size: .75rem; }
 .order-steps li.done { border-color: var(--lilac-border); color: var(--ink); font-weight: 600; }
 .cancelled-note { margin: 14px 0 4px; color: #943b3b; font-size: .875rem; }
-.order-items { margin: 12px 0 0; padding: 0; list-style: none; }
-.order-items li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: .875rem; }
+.order-shipments { display: grid; gap: 10px; margin-top: 12px; }
+.order-shipment { padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.order-shipment-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 8px; }
+.order-shipment-top h3 { font-size: .95rem; overflow-wrap: anywhere; }
+.order-items { margin: 8px 0 0; padding: 0; list-style: none; }
+.order-items li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); font-size: .875rem; }
 .order-bottom { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; color: var(--muted); font-size: .875rem; }
 .order-bottom strong { color: var(--ink); font-size: 1.125rem; }
 .order-actions { display: flex; justify-content: flex-end; margin-top: 12px; }

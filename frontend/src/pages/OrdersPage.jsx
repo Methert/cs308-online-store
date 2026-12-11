@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { money } from '../state/cart.js';
-import { loadCatalog } from '../state/catalog.js';
+import { loadCatalog, useCatalog } from '../state/catalog.js';
 import { filterOrders, formatDate, sortOrders, statusLabels, stepIndex, steps } from '../state/orders.js';
-import { fromServerOrder } from '../state/orders-api.js';
+import { fromServerOrder, groupOrderItems } from '../state/orders-api.js';
 import { Loading, RequestError } from '../components/RequestState.jsx';
 import { ReturnRequestForm } from '../components/ReturnRequestForm.jsx';
 import { useShop } from '../state/ShopContext.jsx';
@@ -11,7 +11,35 @@ import './pages.css';
 
 const statusFilters = ['all', 'processing', 'in_transit', 'delivered', 'cancelled'];
 
-function OrderCard({ order, isNew, cancelling, cancelError, onCancel }) {
+function OrderItems({ order, catalogById }) {
+  return <div className="order-shipments">
+    {groupOrderItems(order, catalogById).map(group => {
+      const shipment = group.shipmentId == null ? '' : `Shipment #${group.shipmentId}`;
+      const title = group.distributor ?? (group.currentDistributor && `Current distributor: ${group.currentDistributor}`)
+        ?? (shipment || 'Distributor unavailable');
+      const headingId = `order-${order.id}-item-group-${group.items[0].id}`;
+      const status = order.status === 'cancelled' ? 'cancelled' : group.status;
+      return <section key={group.key} className="order-shipment" aria-labelledby={headingId}>
+        <div className="order-shipment-top">
+          <div>
+            <h3 id={headingId}>{title}</h3>
+            {shipment && shipment !== title && <p className="field-help">{shipment}</p>}
+          </div>
+          {shipment && (statusLabels[status]
+            ? <span className={`status ${status}`}>{statusLabels[status]}</span>
+            : <span className="field-help">Shipment status unavailable</span>)}
+        </div>
+        <ul className="order-items">
+          {group.items.map(item => <li key={item.id}>
+            <span>{item.name} × {item.quantity}</span><span>{money(item.price * item.quantity)}</span>
+          </li>)}
+        </ul>
+      </section>;
+    })}
+  </div>;
+}
+
+function OrderCard({ order, catalogById, isNew, cancelling, cancelError, onCancel }) {
   const current = stepIndex(order.status);
   return <article className={isNew ? 'order-card new-order' : 'order-card'} aria-labelledby={`order-${order.id}`}>
     <div className="order-top">
@@ -28,11 +56,7 @@ function OrderCard({ order, isNew, cancelling, cancelError, onCancel }) {
           {statusLabels[step]}
         </li>)}
       </ol>}
-    <ul className="order-items">
-      {order.items.map(item => <li key={item.id}>
-        <span>{item.name} × {item.quantity}</span><span>{money(item.price * item.quantity)}</span>
-      </li>)}
-    </ul>
+    <OrderItems order={order} catalogById={catalogById} />
     <div className="order-bottom">
       <span>Deliver to {order.address}</span>
       <strong>{money(order.total)}</strong>
@@ -50,6 +74,8 @@ function OrderCard({ order, isNew, cancelling, cancelError, onCancel }) {
 
 export function OrdersPage() {
   const { user, authStatus, authorizedRequest, setMessage } = useShop();
+  const { cards } = useCatalog();
+  const catalogById = useMemo(() => new Map(cards.map(card => [card.id, card])), [cards]);
   const location = useLocation();
   const [status, setStatus] = useState('all');
   const [resource, setResource] = useState({ status: 'loading', userId: null, orders: [] });
@@ -127,7 +153,7 @@ export function OrdersPage() {
     </div>;
   } else {
     list = <div className="order-list">
-      {shown.map(order => <OrderCard key={order.id} order={order} isNew={order.id === newOrderId}
+      {shown.map(order => <OrderCard key={order.id} order={order} catalogById={catalogById} isNew={order.id === newOrderId}
         cancelling={cancelling === order.id} onCancel={cancelOrder}
         cancelError={cancelError.orderId === order.id ? cancelError.message : ''} />)}
     </div>;

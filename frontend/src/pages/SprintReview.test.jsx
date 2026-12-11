@@ -146,3 +146,17 @@ test('discounted detail and bag prices match the unit rounding and checkout subt
   await user.click(bag.getByRole('link', { name: 'Go to checkout' }));
   expect(await screen.findByRole('button', { name: 'Pay $20.00' })).toBeTruthy();
 });
+
+test('the card page and bag show the product distributor even when the cart response omits it', async () => {
+  const user = userEvent.setup();
+  const pikachu = api.products.find(card => card.id === 173);
+  pikachu.distributor = 'Anatolia TCG Supply';
+  const { distributor, ...bagProduct } = pikachu;
+  api.overrides.set('GET /api/cart', success({ items: [{ productId: pikachu.id, quantity: 1, product: bagProduct }] }));
+  renderShop('/cards/pikachu/SV03.5-173-NM');
+  await act(() => loadCatalog());
+  expect(await screen.findByText(distributor)).toBeTruthy();
+  await user.click(await readyBag(1));
+  const bag = within(screen.getByRole('dialog', { name: 'Your bag' }));
+  expect(bag.getByText(`Distributor: ${distributor}`)).toBeTruthy();
+});
