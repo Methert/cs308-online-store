@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { cardPath } from '../state/card-links.js';
 import { money } from '../state/cart.js';
@@ -19,13 +20,33 @@ export function cardLabel(card) {
 export function AddToBagButton({ card, confirmed = false }) {
   const { cart, updateQuantity, authStatus, cartStatus, cartBusy, mergePending } = useShop();
   const { source } = useCatalog();
-  const quantity = cart.find(item => item.id === card.id)?.quantity ?? 0;
-  const label = !card.stock ? 'Sold out' : quantity >= card.stock ? 'All in bag' : 'Add to bag';
-  return <button className="add" type="button" disabled={quantity >= card.stock || quantity >= 99 || (!confirmed && source !== 'api') || authStatus !== 'ready' || cartStatus !== 'ready' || cartBusy || mergePending}
-    aria-label={`${label}: ${card.name}`}
-    onClick={() => updateQuantity(card.id, 1)}>
-    {label}
-  </button>;
+  const [quantityToAdd, setQuantityToAdd] = useState(1);
+  const item = cart.find(row => row.id === card.id);
+  const inBag = item?.quantity ?? 0;
+  const stock = Math.min(card.stock, item?.card?.stock ?? card.stock);
+  const remaining = Math.max(0, Math.min(stock, 99) - inBag);
+  const selected = Math.min(quantityToAdd, remaining);
+  const busy = (!confirmed && source !== 'api') || authStatus !== 'ready'
+    || cartStatus !== 'ready' || cartBusy || mergePending;
+  const label = !stock ? 'Sold out' : inBag >= stock ? 'All in bag' : inBag >= 99 ? 'Bag limit reached' : 'Add to bag';
+
+  async function addToBag() {
+    if (await updateQuantity(card.id, selected)) setQuantityToAdd(1);
+  }
+
+  return <div className="add-to-bag">
+    {remaining > 0 && <label className="add-quantity">
+      <span>Quantity</span>
+      <select aria-label={`Quantity to add: ${card.name}`} value={selected} disabled={busy}
+        onChange={event => setQuantityToAdd(Number(event.target.value))}>
+        {Array.from({ length: remaining }, (_, index) => index + 1).map(quantity =>
+          <option key={quantity} value={quantity}>{quantity}</option>)}
+      </select>
+    </label>}
+    <button className="add" type="button" disabled={busy || remaining === 0} aria-label={`${label}: ${card.name}`} onClick={addToBag}>
+      {label}
+    </button>
+  </div>;
 }
 
 export function Stock({ card }) {
