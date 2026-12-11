@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   bankDecision, checkStock, createOrder, emptyCheckout, formatCardNumber, formatExpiry,
-  isValidCardNumber, isValidCvv, isValidExpiry, nextOrderId, validateCheckout,
+  invoiceNumber, isValidCardNumber, isValidCvv, isValidExpiry, nextOrderId, validateCheckout,
 } from './checkout.js';
 
 // 20 November 2026
@@ -110,5 +110,13 @@ describe('fake bank and orders', () => {
       cardLast4: '4242',
     });
     expect(JSON.stringify(order)).not.toContain('4242 4242');
+  });
+});
+
+describe('invoice', () => {
+  test('the invoice number has the order day in UTC and the order id', () => {
+    expect(invoiceNumber({ id: 1004, date: '2026-11-27T10:00:00Z' })).toBe('INV-20261127-001004');
+    // 01:30 in Istanbul is still the day before in UTC, like on the server
+    expect(invoiceNumber({ id: 7, date: '2026-12-01T01:30:00+03:00' })).toBe('INV-20261130-000007');
   });
 });

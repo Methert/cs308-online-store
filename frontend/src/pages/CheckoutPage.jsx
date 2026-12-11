@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { CardImage } from '../components/ProductCard.jsx';
 import { money } from '../state/cart.js';
 import { findCard, loadCatalog } from '../state/catalog.js';
-import { emptyCheckout, formatCardNumber, formatExpiry, validateCheckout } from '../state/checkout.js';
+import { emptyCheckout, formatCardNumber, formatExpiry, invoiceNumber, validateCheckout } from '../state/checkout.js';
 import { formatDate } from '../state/orders.js';
 import { fromServerOrder } from '../state/orders-api.js';
 import { Loading, RequestError } from '../components/RequestState.jsx';
@@ -75,7 +75,11 @@ export function CheckoutPage() {
         deliveryAddress: `${fields.fullName.trim()}, ${fields.address.trim()}, ${fields.city.trim()} ${fields.postalCode.trim()}`,
         paymentInfo: { cardHolder: fields.cardName.trim(), cardNumber: fields.cardNumber.replace(/\s/g, '') },
       });
-      const order = { ...fromServerOrder(data), cardLast4: fields.cardNumber.replace(/\s/g, '').slice(-4) };
+      const order = {
+        ...fromServerOrder(data), cardLast4: fields.cardNumber.replace(/\s/g, '').slice(-4),
+        // the buyer is copied, so the invoice stays the same even if the account changes later
+        buyer: { name: user.name, email: user.email, taxId: user.taxId },
+      };
       setFields(emptyCheckout);
       setResult({ approved: true, order });
       loadCatalog();
@@ -95,21 +99,57 @@ export function CheckoutPage() {
 
   if (result && result.approved) {
     const { order } = result;
+    let subtotal = 0;
+    for (const item of order.items) subtotal += item.price * item.quantity;
     return <section className="page bank-result approved" aria-labelledby="result-title">
-      <div className="result-icon" aria-hidden="true">✓</div>
+      <div className="result-icon no-print" aria-hidden="true">✓</div>
       <h1 id="result-title" ref={resultHeading} tabIndex="-1">Payment approved</h1>
       <p>Thank you! Order #{order.id} is now processing.</p>
-      <div className="panel receipt">
-        <h2>Invoice</h2>
-        {order.items.map(item => <div className="receipt-row" key={item.id}>
-          <span>{item.name} × {item.quantity}</span><span>{money(item.price * item.quantity)}</span>
-        </div>)}
-        <div className="receipt-row total"><span>Total paid</span><span>{money(order.total)}</span></div>
-        <p>Deliver to {order.address}</p>
-        <p>Paid on {formatDate(order.date)} with the card ending in {order.cardLast4}</p>
-      </div>
-      <div className="result-actions">
+      {/* the invoice on the screen, with the same details as the PDF that is emailed */}
+      <article className="panel receipt invoice" aria-labelledby="invoice-title">
+        <div className="invoice-top">
+          <div><h2 id="invoice-title">Invoice</h2><p>Peko Cards</p></div>
+          <dl className="invoice-details">
+            <div><dt>Invoice no.</dt><dd>{invoiceNumber(order)}</dd></div>
+            <div><dt>Order</dt><dd>#{order.id}</dd></div>
+            <div><dt>Date</dt><dd>{formatDate(order.date)}</dd></div>
+          </dl>
+        </div>
+        <div className="invoice-parties">
+          <div>
+            <h3>Billed to</h3>
+            <p>{order.buyer.name}</p>
+            <p>{order.buyer.email}</p>
+            {order.buyer.taxId && <p>Tax ID {order.buyer.taxId}</p>}
+          </div>
+          <div><h3>Deliver to</h3><p>{order.address}</p></div>
+        </div>
+        <table className="invoice-table">
+          <thead><tr>
+            <th scope="col">Card</th><th scope="col" className="number">Qty</th>
+            <th scope="col" className="number">Unit price</th><th scope="col" className="number">Amount</th>
+          </tr></thead>
+          <tbody>
+            {/* item.price is the price the customer paid, after the discount */}
+            {order.items.map(item => <tr key={item.id}>
+              <th scope="row">{item.name}</th>
+              <td className="number">{item.quantity}</td>
+              <td className="number">{money(item.price)}</td>
+              <td className="number">{money(item.price * item.quantity)}</td>
+            </tr>)}
+          </tbody>
+          <tfoot>
+            <tr><th scope="row" colSpan="3">Subtotal</th><td className="number">{money(subtotal)}</td></tr>
+            <tr><th scope="row" colSpan="3">Shipping</th><td className="number">Free</td></tr>
+            <tr className="total"><th scope="row" colSpan="3">Total paid</th><td className="number">{money(order.total)}</td></tr>
+          </tfoot>
+        </table>
+        <p>Paid with the card ending in {order.cardLast4}.</p>
+        <p>A PDF copy of this invoice is emailed to {order.buyer.email}.</p>
+      </article>
+      <div className="result-actions no-print">
         <Link className="add" to="/orders" state={{ newOrderId: order.id }}>View my orders</Link>
+        <button className="secondary" type="button" onClick={() => window.print()}>Print invoice</button>
         <Link className="secondary" to="/">Continue shopping</Link>
       </div>
     </section>;

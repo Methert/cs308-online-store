@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, test } from 'vitest';
-import { api, failure, guestId } from '../test/api-fixture.js';
+import { expect, test, vi } from 'vitest';
+import { api, customer, failure, guestId } from '../test/api-fixture.js';
 import { readyBag, renderShop } from '../test/render-shop.jsx';
 
 async function fillForm(user) {
@@ -57,6 +57,31 @@ test('order submission uses the server cart and shows confirmation only after se
   expect(api.calls.some(call => call.method === 'DELETE' && call.path.startsWith('/api/cart'))).toBe(false);
   await user.click(screen.getByRole('link', { name: 'View my orders' }));
   expect((await screen.findByRole('article', { name: 'Order #1004' })).className).toContain('new-order');
+});
+
+test('the approved payment shows the invoice and it can be printed', async () => {
+  const user = userEvent.setup();
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+  api.signIn({ ...customer, taxId: '01234567890' });
+  api.accountCarts.set(99, [{ id: 173, quantity: 2 }]);
+  renderShop('/checkout');
+  await readyBag(2);
+  await fillForm(user);
+  await user.click(screen.getByRole('button', { name: 'Pay $45.00' }));
+  const invoice = await screen.findByRole('article', { name: 'Invoice' });
+  // the same number as the emailed PDF: the order day and the order id
+  expect(within(invoice).getByText('INV-20261127-001004')).toBeTruthy();
+  expect(within(invoice).getByText('#1004')).toBeTruthy();
+  expect(within(invoice).getByText('Demo Customer')).toBeTruthy();
+  expect(within(invoice).getByText('customer@pokeshop.test')).toBeTruthy();
+  expect(within(invoice).getByText('Tax ID 01234567890')).toBeTruthy();
+  expect(within(invoice).getByText('Demo Customer, 12 Sample Street, Istanbul 34710')).toBeTruthy();
+  const row = within(invoice).getByRole('row', { name: /^Pikachu/ });
+  expect(within(row).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['2', '$22.50', '$45.00']);
+  expect(within(within(invoice).getByRole('row', { name: /^Total paid/ })).getByRole('cell').textContent).toBe('$45.00');
+  expect(within(invoice).getByText('Paid with the card ending in 4242.')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Print invoice' }));
+  expect(print).toHaveBeenCalledTimes(1);
 });
 
 test('stock failure leaves the server bag intact and gives a useful error', async () => {

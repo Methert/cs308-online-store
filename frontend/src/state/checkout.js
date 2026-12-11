@@ -122,3 +122,11 @@ export function createOrder({ items, fields, orders, user, date = new Date() }) 
     cardLast4: fields.cardNumber.replace(/\s/g, '').slice(-4),
   };
 }
+
+// the same invoice number as the PDF that the backend makes (backend/src/services/invoice.service.js):
+// INV- + the day in UTC (YYYYMMDD) + the order id with 6 digits.
+// The PDF is made right after the order, so the order date gives the same day.
+export function invoiceNumber(order) {
+  const day = new Date(order.date).toISOString().slice(0, 10).replace(/-/g, '');
+  return `INV-${day}-${String(order.id).padStart(6, '0')}`;
+}
