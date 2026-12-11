@@ -9,6 +9,7 @@ const bcrypt = require('bcryptjs');
 const { createPrismaClient } = require('../src/db/prisma');
 const { seedCatalog } = require('./seed-catalog');
 const { seedDemoOrders } = require('./seed-orders');
+const { seedSampleReviews } = require('./seed-reviews');
 
 const DEMO_USERS = [
   {
@@ -59,13 +60,19 @@ async function main() {
 
     const catalog = await seedCatalog(prisma);
     console.log(
-      `  ✓ catalog          ${catalog.categories} card sets, ${catalog.products} products`,
+      `  ✓ catalog          ${catalog.categories} card sets, ${catalog.distributors} distributors, ${catalog.products} products`,
     );
 
     const customer = await prisma.user.findUnique({ where: { email: DEMO_USERS[0].email } });
     const orders = await seedDemoOrders(prisma, { customer });
     console.log(
-      `  ✓ demo orders      ${orders.created} added, ${orders.total - orders.created} already there`,
+      `  ✓ demo orders      ${orders.created} added, ${orders.total - orders.created} already there, ${orders.pdfs} invoice PDFs written`,
+    );
+
+    const moderator = await prisma.user.findUnique({ where: { email: DEMO_USERS[1].email } });
+    const sample = await seedSampleReviews(prisma, { moderator });
+    console.log(
+      `  ✓ sample reviews   ${sample.reviews} reviews on ${sample.created} new orders, ${sample.total - sample.created} reviewer orders already there`,
     );
   } finally {
     await prisma.$disconnect();

@@ -37,8 +37,9 @@ beforeEach(async () => {
       ('Oak', 'oak@example.com', 'hash', 'product_manager', NULL, now());
     INSERT INTO categories (name, set_code, series, release_date)
       VALUES ('Scarlet & Violet 151', 'sv3pt5', 'Scarlet & Violet', '2023-09-22');
-    INSERT INTO products (category_id, name, model, serial_number, rarity, condition, description, stock_quantity, price, warranty_status, distributor, updated_at)
-      VALUES (1, 'Charizard ex', '199/165', 'SV151-199-NM', 'Special Illustration Rare', 'near_mint', 'Special illustration rare', 1, 129.00, 'Authenticity and condition guarantee', 'Example Distributor', now());
+    INSERT INTO distributors (name) VALUES ('Example Distributor');
+    INSERT INTO products (category_id, name, model, serial_number, rarity, condition, description, stock_quantity, price, warranty_status, distributor_id, updated_at)
+      VALUES (1, 'Charizard ex', '199/165', 'SV151-199-NM', 'Special Illustration Rare', 'near_mint', 'Special illustration rare', 1, 129.00, 'Authenticity and condition guarantee', 1, now());
   `);
 });
 
@@ -207,7 +208,7 @@ function insertCard(columns = {}) {
     description: "'Special illustration rare'",
     price: 99,
     warranty_status: "'Authenticity and condition guarantee'",
-    distributor: "'Example Distributor'",
+    distributor_id: 1,
     updated_at: 'now()',
     ...columns,
   };
@@ -516,4 +517,121 @@ test('deleting a chat removes its messages and attachments', async () => {
     `SELECT (SELECT count(*) FROM support_messages)::int AS m, (SELECT count(*) FROM support_attachments)::int AS a`,
   );
   assert.deepEqual(rows, [{ m: 0, a: 0 }]);
+});
+
+// Distributors and shipments (one shipment per distributor in an order).
+
+// A second distributor with its own card, and an order (id 1) with both cards and one shipment
+// per distributor: shipment 1 for distributor 1, shipment 2 for distributor 2.
+async function addTwoDistributorOrder() {
+  await db.exec(`
+    INSERT INTO distributors (name) VALUES ('Second Seller');
+    ${insertCard({ distributor_id: 2 })};
+    INSERT INTO orders (user_id, status, total_price, delivery_address, updated_at) VALUES (1, 'processing', 228.00, 'Istanbul', now());
+    INSERT INTO shipments (order_id, distributor_id, updated_at) VALUES (1, 1, now()), (1, 2, now());
+    INSERT INTO order_items (order_id, product_id, quantity, unit_price, shipment_id) VALUES (1, 1, 1, 129.00, 1), (1, 2, 1, 99.00, 2);
+  `);
+}
+
+test('a distributor has a non-blank, unique name', async () => {
+  await assertRejected(`INSERT INTO distributors (name) VALUES ('  ')`, 'distributors_name_check');
+  await assertRejected(
+    `INSERT INTO distributors (name) VALUES ('Example Distributor')`,
+    'distributors_name_key',
+  );
+});
+
+test('every product belongs to an existing distributor', async () => {
+  await assertRejected(insertCard({ distributor_id: 99 }), 'products_distributor_id_fkey');
+  await assertRejected(`DELETE FROM distributors WHERE id = 1`, 'products_distributor_id_fkey');
+});
+
+test('an order has at most one shipment per distributor', async () => {
+  await addTwoDistributorOrder();
+  await assertRejected(
+    `INSERT INTO shipments (order_id, distributor_id, updated_at) VALUES (1, 1, now())`,
+    'shipments_order_id_distributor_id_key',
+  );
+});
+
+test('shipments of one order move on their own, starting as processing', async () => {
+  await addTwoDistributorOrder();
+  await db.exec(`UPDATE shipments SET status = 'delivered' WHERE id = 1`);
+  const { rows } = await db.query(`SELECT id, status FROM shipments ORDER BY id`);
+  assert.deepEqual(rows, [
+    { id: 1, status: 'delivered' },
+    { id: 2, status: 'processing' },
+  ]);
+});
+
+test('an order item only goes in a shipment of its own order', async () => {
+  await addTwoDistributorOrder();
+  await db.exec(`
+    INSERT INTO orders (user_id, status, total_price, delivery_address, updated_at) VALUES (1, 'processing', 129.00, 'Istanbul', now());
+    INSERT INTO shipments (order_id, distributor_id, updated_at) VALUES (2, 1, now());
+  `);
+  await assertRejected(
+    `INSERT INTO order_items (order_id, product_id, quantity, unit_price, shipment_id) VALUES (2, 1, 1, 129.00, 1)`,
+    'does not belong to shipment',
+  );
+});
+
+test("an order item only goes in its product's distributor's shipment", async () => {
+  await addTwoDistributorOrder();
+  await assertRejected(
+    `UPDATE order_items SET shipment_id = 2 WHERE id = 1`,
+    'does not belong to shipment',
+  );
+});
+
+test('deleting an order removes its shipments', async () => {
+  await addTwoDistributorOrder();
+  await db.exec(`DELETE FROM orders WHERE id = 1`);
+  const { rows } = await db.query(
+    `SELECT (SELECT count(*) FROM shipments)::int AS s, (SELECT count(*) FROM order_items)::int AS i`,
+  );
+  assert.deepEqual(rows, [{ s: 0, i: 0 }]);
+});
+
+test('the migration moves existing distributors and orders into the new tables', async () => {
+  // A database at the migration before distributors, with two sellers' cards in one order.
+  const old = new PGlite();
+  try {
+    for (const sql of migrations.slice(0, -1)) await old.exec(sql);
+    await old.exec(`
+      INSERT INTO users (name, email, password_hash, role, updated_at) VALUES ('Ash', 'ash@example.com', 'hash', 'customer', now());
+      INSERT INTO categories (name) VALUES ('Base Set');
+      INSERT INTO products (category_id, name, model, serial_number, rarity, description, price, warranty_status, distributor, updated_at) VALUES
+        (1, 'Abra', '43/102', 'A-NM', 'Common', 'Abra', 2, 'ok', 'Seller A', now()),
+        (1, 'Kadabra', '32/102', 'K-NM', 'Uncommon', 'Kadabra', 3, 'ok', 'Seller B', now()),
+        (1, 'Alakazam', '1/102', 'Z-NM', 'Rare', 'Alakazam', 9, 'ok', 'Seller A', now());
+      INSERT INTO orders (user_id, status, total_price, delivery_address, updated_at) VALUES (1, 'in_transit', 14, 'Istanbul', now());
+      INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (1, 1, 1, 2), (1, 2, 1, 3), (1, 3, 1, 9);
+    `);
+    await old.exec(migrations.at(-1));
+
+    const sellers = await old.query(`
+      SELECT p.name, d.name AS distributor FROM products p JOIN distributors d ON d.id = p.distributor_id ORDER BY p.id`);
+    assert.deepEqual(sellers.rows, [
+      { name: 'Abra', distributor: 'Seller A' },
+      { name: 'Kadabra', distributor: 'Seller B' },
+      { name: 'Alakazam', distributor: 'Seller A' },
+    ]);
+    const shipped = await old.query(`
+      SELECT p.name, d.name AS distributor, s.status
+      FROM order_items oi
+      JOIN products p ON p.id = oi.product_id
+      JOIN shipments s ON s.id = oi.shipment_id
+      JOIN distributors d ON d.id = s.distributor_id
+      ORDER BY oi.id`);
+    assert.deepEqual(shipped.rows, [
+      { name: 'Abra', distributor: 'Seller A', status: 'in_transit' },
+      { name: 'Kadabra', distributor: 'Seller B', status: 'in_transit' },
+      { name: 'Alakazam', distributor: 'Seller A', status: 'in_transit' },
+    ]);
+    const count = await old.query(`SELECT count(*)::int AS n FROM shipments`);
+    assert.equal(count.rows[0].n, 2);
+  } finally {
+    await old.close();
+  }
 });

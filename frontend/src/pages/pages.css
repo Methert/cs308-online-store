@@ -81,6 +81,11 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .order-bottom strong { color: var(--ink); font-size: 1.125rem; }
 .order-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
 .order-card .account-error { margin-top: 10px; }
+.order-return { margin-top: 14px; }
+.order-return > [role="status"] { margin-bottom: 10px; }
+.return-fields { display: grid; gap: 12px; margin-top: 12px; }
+.return-fields legend { padding: 6px 0; font-weight: 600; }
+.return-fields .add { justify-self: start; }
 
 /* management */
 .tabs { margin: 22px 0 8px; padding-bottom: 13px; border-bottom: 1px solid var(--border); }
@@ -120,6 +125,49 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .form-errors { margin: 0 0 14px; padding: 10px 12px 10px 28px; border-radius: 7px; background: #f6dcd6; color: #943b3b; font-size: .875rem; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .form-actions .add { min-height: 43px; padding-inline: 15px; }
+
+/* staff bar and sales manager pages */
+.staff-nav { border-bottom: 1px solid var(--border); background: var(--lilac); }
+.staff-nav-inner { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 18px; min-height: 44px; font-size: .875rem; }
+.staff-nav-inner span { color: var(--muted); font-weight: 600; }
+.staff-nav a { padding: 4px 0; border-bottom: 2px solid transparent; font-weight: 600; }
+.staff-nav a:hover { border-color: var(--lilac-border); }
+.staff-nav a[aria-current='page'] { border-color: var(--focus); }
+.toolbar-note { color: var(--muted); font-size: .875rem; }
+.date-range { display: flex; align-items: end; flex-wrap: wrap; gap: 10px 14px; margin: 16px 0 18px; }
+.date-range .account-field { min-width: 170px; }
+.date-range .account-field input { min-height: 43px; font-size: .875rem; }
+.date-range .account-error { flex-basis: 100%; }
+.data-table .reason-cell { min-width: 180px; white-space: normal; }
+.status.requested { background: var(--lilac); color: var(--ink); }
+.status.approved { background: #dcebdc; color: #42624a; }
+.status.rejected { background: #f6dcd6; color: #943b3b; }
+.stat strong.loss { color: #943b3b; }
+.chart-card { margin: 0 0 16px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.chart-card figcaption { font-weight: 600; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 10px; padding: 0; list-style: none; color: var(--muted); font-size: .8125rem; }
+.chart-legend li { display: flex; align-items: center; gap: 6px; }
+.chart-key { width: 12px; height: 12px; border-radius: 3px; }
+/* the two chart colors stay apart for color-blind readers too; the table under the chart has every number */
+.chart-key.revenue { background: #257de0; }
+.chart-key.profit { background: #f47230; }
+/* on a phone the chart keeps a readable size and scrolls sideways, like the tables */
+.chart-scroll { overflow-x: auto; }
+/* the global svg rule is for 21px icons, the chart undoes it */
+.revenue-chart { display: block; width: 100%; min-width: 640px; height: auto; stroke: none; }
+.revenue-chart .bar-revenue { fill: #257de0; }
+.revenue-chart .bar-profit { fill: #f47230; }
+.revenue-chart line { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.revenue-chart .zero-line { stroke: var(--muted); }
+.revenue-chart text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.revenue-chart .chart-hit { fill: transparent; }
+.revenue-chart .chart-day:hover .chart-hit { fill: var(--lilac); }
+
+/* "Print list" on the invoices tab: only the page content goes on paper */
+@media print {
+  .skip, .header, .staff-nav, .footer, .toast, .back-link, .tabs, .date-range, .no-print { display: none !important; }
+  .table-wrap { overflow: visible; border: 0; }
+}
 
 @media (max-width: 920px) {
   .checkout-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 300px); }

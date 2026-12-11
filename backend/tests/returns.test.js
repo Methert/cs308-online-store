@@ -212,19 +212,18 @@ describe('PATCH /api/returns/:id – approve', () => {
     expect(params).toContain('approved');
   });
 
-  test('sets reviewed_by and reviewed_at to satisfy the DB check constraint', async () => {
+  test('records which sales manager decided and when (issue #54)', async () => {
     const fake = buildFakePrisma({ queryRawRows: [PENDING_ROW] });
     const { app, tokenService } = createTestAppWithPrisma(fake);
     await request(app)
       .patch('/api/returns/1')
       .set('Authorization', smToken(tokenService))
-      .send({ action: 'approve' });
-    const sql = fake.$executeRaw.mock.calls[0][0].join('').toLowerCase();
-    expect(sql).toContain('reviewed_by');
-    expect(sql).toContain('reviewed_at');
-    // The sales manager's id (99) must be passed as a parameter
-    const params = fake.$executeRaw.mock.calls[0].slice(1);
-    expect(params).toContain(99);
+      .send({ action: 'reject' });
+    const [strings, ...params] = fake.$executeRaw.mock.calls[0];
+    const sql = strings.join('?').toLowerCase().replace(/ +/g, ' ');
+    expect(sql).toContain('reviewed_by = ?');
+    expect(sql).toContain('reviewed_at = now()');
+    expect(params).toContain(99); // the sales manager's id from smToken
   });
 
   test('restores stock when approved', async () => {

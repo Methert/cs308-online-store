@@ -32,6 +32,8 @@ describe('GET /api/deliveries', () => {
         status: 'processing',
         completed: false,
         orderedAt: expect.any(String),
+        shipmentId: null, // an order placed before shipments existed
+        distributor: null,
       },
     ]);
   });

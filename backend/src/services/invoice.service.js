@@ -8,19 +8,14 @@ function createInvoiceService({ prisma }) {
     const dateStr      = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const invoiceNumber = `INV-${dateStr}-${String(order.id).padStart(6, '0')}`;
 
-    const pdfBuffer = await buildPdf(order, invoiceNumber);
-
-    const invoicesDir = path.join(__dirname, '..', '..', 'public', 'invoices');
-    fs.mkdirSync(invoicesDir, { recursive: true });
-    const pdfFilename = `${invoiceNumber}.pdf`;
-    fs.writeFileSync(path.join(invoicesDir, pdfFilename), pdfBuffer);
+    const { pdfBuffer, pdfPath } = await writeInvoicePdf(order, invoiceNumber);
 
     const invoice = await prisma.invoice.create({
       data: {
         orderId:       order.id,
         invoiceNumber,
         totalPrice:    order.totalPrice,
-        pdfPath:       `/invoices/${pdfFilename}`,
+        pdfPath,
       },
     });
 
@@ -41,6 +36,19 @@ function createInvoiceService({ prisma }) {
   }
 
   return { generateAndSend };
+}
+
+// Builds the invoice PDF and saves it under public/invoices (git-ignored). Returns the bytes and
+// the path stored in invoices.pdf_path. The demo seed uses it too, so its invoices look the same.
+// order needs id, createdAt, deliveryAddress, totalPrice and items with quantity, unitPrice and
+// product.name.
+async function writeInvoicePdf(order, invoiceNumber) {
+  const pdfBuffer = await buildPdf(order, invoiceNumber);
+  const invoicesDir = path.join(__dirname, '..', '..', 'public', 'invoices');
+  fs.mkdirSync(invoicesDir, { recursive: true });
+  const pdfFilename = `${invoiceNumber}.pdf`;
+  fs.writeFileSync(path.join(invoicesDir, pdfFilename), pdfBuffer);
+  return { pdfBuffer, pdfPath: `/invoices/${pdfFilename}` };
 }
 
 async function buildPdf(order, invoiceNumber) {
@@ -118,4 +126,4 @@ async function sendEmail({ user, order, invoice, pdfBuffer }) {
   return true;
 }
 
-module.exports = { createInvoiceService };
+module.exports = { createInvoiceService, writeInvoicePdf };

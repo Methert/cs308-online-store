@@ -2,21 +2,26 @@
 // Services use this object instead of Prisma directly, so tests can pass a fake in-memory one
 // (tests/helpers/inMemoryCatalogRepositories.js).
 const { AppError } = require('../utils/AppError');
+const { discountedPrice } = require('../utils/pricing');
 const { mapPrismaError } = require('./prismaErrors');
 
-// Every product is returned together with its card set (category).
+// Every product is returned together with its card set (category) and its distributor's name.
 const WITH_CATEGORY = {
   category: { select: { id: true, name: true, setCode: true, series: true } },
+  distributor: { select: { name: true } },
 };
 
 // Sort orders of the product list. The id at the end makes the order stable when two products
 // have the same price or name, so a product never shows up on two pages.
+// price_asc and price_desc are not here: they sort by the price after the discount (issue #51),
+// which is not a column, so listByDiscountedPrice below does them.
 const ORDER_BY = {
   name_asc: [{ name: 'asc' }, { id: 'asc' }],
-  price_asc: [{ price: 'asc' }, { id: 'asc' }],
-  price_desc: [{ price: 'desc' }, { id: 'asc' }],
   newest: [{ createdAt: 'desc' }, { id: 'desc' }],
 };
+
+// 1 = cheapest first, -1 = most expensive first.
+const PRICE_DIRECTION = { price_asc: 1, price_desc: -1 };
 
 // Prisma's "contains" turns the text into  ILIKE '%text%'  without escaping, so a search for
 // "%" or "_" would match every product. A backslash in front makes PostgreSQL read them
@@ -29,25 +34,46 @@ function escapeLikePattern(text) {
  * Builds the Prisma "where" of a product list.
  * @param {object} filters
  * @param {string} [filters.q]           text searched in the name and the description (req. 7)
+ * @param {boolean} [filters.searchDescriptions]  the shop's "Include descriptions" box: true
+ *   also searches the description and the card set's name ("Base Set"); false: names only
  * @param {number} [filters.categoryId]  only this card set
  * @param {'active'|'inactive'|'all'} [filters.status]  removed products are "inactive"
  */
-function buildProductWhere({ q, categoryId, status = 'active' } = {}) {
+function buildProductWhere({ q, searchDescriptions = true, categoryId, status = 'active' } = {}) {
   const where = {};
   if (status === 'active') where.isActive = true;
   if (status === 'inactive') where.isActive = false;
   if (categoryId !== undefined) where.categoryId = categoryId;
   if (q) {
     const contains = escapeLikePattern(q);
-    where.OR = [
-      { name: { contains, mode: 'insensitive' } },
-      { description: { contains, mode: 'insensitive' } },
-    ];
+    where.OR = [{ name: { contains, mode: 'insensitive' } }];
+    if (searchDescriptions) {
+      where.OR.push(
+        { description: { contains, mode: 'insensitive' } },
+        // The set is part of how a card is described, even when its text leaves it out.
+        { category: { name: { contains, mode: 'insensitive' } } },
+      );
+    }
   }
   return where;
 }
 
 function createProductRepository(prisma) {
+  // The API takes the distributor's name; the products table keeps the id of a distributors
+  // row. A new name creates its distributor row.
+  async function withDistributorId(data) {
+    if (data.distributor === undefined) return data;
+    const { distributor, ...rest } = data;
+    const name = distributor.trim();
+    const row = await prisma.distributor.upsert({
+      where: { name },
+      update: {},
+      create: { name },
+      select: { id: true },
+    });
+    return { ...rest, distributorId: row.id };
+  }
+
   // Copies sold per product: the sum of the quantities in orders that were not cancelled.
   // This is what "popularity" means in this shop (requirement 7).
   async function soldCounts(productIds) {
@@ -86,6 +112,31 @@ function createProductRepository(prisma) {
     return { items: withSoldCount(items, counts), total: rows.length };
   }
 
+  // Sorting by price must use the price the customer pays: price after the sales manager's
+  // discount (issue #51). The database has no such column, so, like popularity, the matching
+  // products are sorted here in JavaScript with the same formula the shop shows
+  // (utils/pricing.js). Equal prices keep the id order, so pages never overlap.
+  async function listByDiscountedPrice(where, skip, take, direction) {
+    const rows = await prisma.product.findMany({
+      where,
+      select: { id: true, price: true, discountPercent: true },
+    });
+    const ordered = rows
+      .map((row) => ({ id: row.id, paid: discountedPrice(row.price, row.discountPercent) }))
+      .sort((a, b) => direction * (a.paid - b.paid) || a.id - b.id)
+      .map((row) => row.id);
+    const pageIds = ordered.slice(skip, skip + take);
+
+    const products = await prisma.product.findMany({
+      where: { id: { in: pageIds } },
+      include: WITH_CATEGORY,
+    });
+    const byId = new Map(products.map((product) => [product.id, product]));
+    const items = pageIds.map((id) => byId.get(id)).filter(Boolean);
+    const counts = await soldCounts(pageIds);
+    return { items: withSoldCount(items, counts), total: rows.length };
+  }
+
   // Returns null if there is no product with this id.
   async function findById(id) {
     const product = await prisma.product.findUnique({ where: { id }, include: WITH_CATEGORY });
@@ -100,9 +151,20 @@ function createProductRepository(prisma) {
      * @returns {Promise<{ items: object[], total: number }>} total = all matches, not just
      *   this page
      */
-    async list({ q, categoryId, status, sort = 'name_asc', skip = 0, take = 20 }) {
-      const where = buildProductWhere({ q, categoryId, status });
+    async list({
+      q,
+      searchDescriptions = true,
+      categoryId,
+      status,
+      sort = 'name_asc',
+      skip = 0,
+      take = 20,
+    }) {
+      const where = buildProductWhere({ q, searchDescriptions, categoryId, status });
       if (sort === 'popularity') return listByPopularity(where, skip, take);
+      if (PRICE_DIRECTION[sort]) {
+        return listByDiscountedPrice(where, skip, take, PRICE_DIRECTION[sort]);
+      }
 
       const orderBy = ORDER_BY[sort];
       if (!orderBy) throw new Error(`Unknown sort: ${sort}`);
@@ -119,7 +181,10 @@ function createProductRepository(prisma) {
 
     async create(data) {
       try {
-        const product = await prisma.product.create({ data, include: WITH_CATEGORY });
+        const product = await prisma.product.create({
+          data: await withDistributorId(data),
+          include: WITH_CATEGORY,
+        });
         return { ...product, soldCount: 0 };
       } catch (err) {
         throw mapPrismaError(err, { entity: 'Product' });
@@ -129,7 +194,7 @@ function createProductRepository(prisma) {
     // Returns null if there is no product with this id.
     async update(id, data) {
       try {
-        await prisma.product.update({ where: { id }, data });
+        await prisma.product.update({ where: { id }, data: await withDistributorId(data) });
       } catch (err) {
         if (err && err.code === 'P2025') return null;
         throw mapPrismaError(err, { entity: 'Product' });

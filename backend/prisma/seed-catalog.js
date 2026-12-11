@@ -53,13 +53,20 @@ const CONDITION_CODES = {
 };
 
 const WARRANTY = 'Authenticity guaranteed; condition as described';
-const DISTRIBUTOR = 'The Pokémon Company International';
+// The shop lists cards from several sellers, so one bag can hold cards from different
+// distributors and each ships its part on its own. Made-up names for the demo.
+const DISTRIBUTORS = ['Bosphorus Card Exchange', 'Anatolia TCG Supply', 'Kadikoy Collectibles'];
 
 // A small stable number from a text, so stock does not change between seed runs.
 function stableNumber(text) {
   let hash = 0;
   for (const char of text) hash = (hash * 31 + char.codePointAt(0)) >>> 0;
   return hash;
+}
+
+// Every product gets the same distributor on every seed run.
+function distributorFor(serialNumber) {
+  return DISTRIBUTORS[stableNumber(`distributor:${serialNumber}`) % DISTRIBUTORS.length];
 }
 
 // Which conditions the shop has for a card: always near mint; valuable cards also in
@@ -111,7 +118,7 @@ function buildCatalog(data = snapshot) {
         stockQuantity: roll === 0 ? 0 : roll,
         price: roundPrice(nearMintPrice * CONDITION_FACTORS[condition]),
         warrantyStatus: WARRANTY,
-        distributor: DISTRIBUTOR,
+        distributor: distributorFor(serialNumber),
         imageUrl: card.imageUrl,
       });
     }
@@ -135,16 +142,39 @@ async function seedCatalog(prisma, data = snapshot) {
     categoryIds.set(setCode, row.id);
   }
 
-  for (const { setCode, ...product } of products) {
-    const row = { ...product, categoryId: categoryIds.get(setCode) };
+  const distributorIds = new Map();
+  for (const name of new Set(products.map((product) => product.distributor))) {
+    const row = await prisma.distributor.upsert({ where: { name }, update: {}, create: { name } });
+    distributorIds.set(name, row.id);
+  }
+
+  for (const { setCode, distributor, ...product } of products) {
+    const row = {
+      ...product,
+      categoryId: categoryIds.get(setCode),
+      distributorId: distributorIds.get(distributor),
+    };
     await prisma.product.upsert({
       where: { serialNumber: product.serialNumber },
-      update: row,
+      // Running the seed again is the reset before a demo: it also ends discounts and brings back
+      // cards a manager removed while testing.
+      update: { ...row, discountPercent: 0, isActive: true },
       create: row,
     });
   }
 
-  return { categories: categories.length, products: products.length };
+  return {
+    categories: categories.length,
+    distributors: distributorIds.size,
+    products: products.length,
+  };
 }
 
-module.exports = { buildCatalog, seedCatalog, rarityPrice, RARITY_PRICES, CONDITION_FACTORS };
+module.exports = {
+  buildCatalog,
+  seedCatalog,
+  rarityPrice,
+  RARITY_PRICES,
+  CONDITION_FACTORS,
+  DISTRIBUTORS,
+};

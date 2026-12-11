@@ -53,6 +53,11 @@ export function rarityLabel(card) {
 // Turns a product from the API into the card shape the shop components use.
 // Prices are kept in cents, like the sample cards.
 export function toCard(product) {
+  const originalPrice = Math.round(Number(product.price) * 100);
+  const discountPercent = Number(product.discountPercent) || 0;
+  const price = product.discountedPrice == null
+    ? Math.round(originalPrice * (100 - discountPercent) / 100)
+    : Math.round(Number(product.discountedPrice) * 100);
   return {
     id: product.id,
     name: product.name,
@@ -60,7 +65,9 @@ export function toCard(product) {
     rarityLabel: rarityLabels[product.rarity] ?? product.rarity,
     condition: product.condition,
     conditionLabel: CONDITION_LABELS[product.condition] ?? product.condition,
-    price: Math.round(Number(product.price) * 100),
+    price,
+    originalPrice,
+    discountPercent,
     stock: product.stockQuantity,
     description: product.description,
     number: product.model,

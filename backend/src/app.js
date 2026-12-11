@@ -15,8 +15,8 @@ const { createAuthRouter } = require('./routes/auth.routes');
 const { createHealthRouter } = require('./routes/health.routes');
 const { createCartRouter } = require('./routes/cart.routes');
 const { createOrderRouter } = require('./routes/orders.routes');
-const { createRevenueRouter }  = require('./routes/revenue.routes');
-const { createReturnsRouter }  = require('./routes/returns.routes');
+const { createRevenueRouter } = require('./routes/revenue.routes');
+const { createReturnsRouter } = require('./routes/returns.routes');
 const { createProductRouter } = require('./routes/products.routes');
 const { createCategoryRouter } = require('./routes/categories.routes');
 const { createProductService } = require('./services/product.service');
@@ -28,7 +28,11 @@ const { createReviewService } = require('./services/review.service');
 const { createReviewRepository } = require('./repositories/review.repository');
 const { createDeliveryRepository } = require('./repositories/delivery.repository');
 const { createDeliveryService } = require('./services/delivery.service');
-const { createDeliveryRouter, createOrderStatusRouter } = require('./routes/deliveries.routes');
+const {
+  createDeliveryRouter,
+  createShipmentRouter,
+  createOrderStatusRouter,
+} = require('./routes/deliveries.routes');
 const { createWishlistRepository } = require('./repositories/wishlist.repository');
 const { createWishlistService } = require('./services/wishlist.service');
 const { createWishlistRouter } = require('./routes/wishlist.routes');
@@ -37,6 +41,10 @@ const { createDiscountNotifier } = require('./services/discountNotifier');
 const { createInvoiceRepository } = require('./repositories/invoice.repository');
 const { createInvoiceListService } = require('./services/invoiceList.service');
 const { createInvoiceRouter } = require('./routes/invoices.routes');
+const { createSupportHub } = require('./services/supportHub');
+const { createSupportRepository } = require('./repositories/support.repository');
+const { createSupportService } = require('./services/support.service');
+const { createSupportRouter } = require('./routes/support.routes');
 const { ROLES } = require('./constants/roles');
 
 /**
@@ -65,6 +73,8 @@ function createApp({
   deliveryRepository = prisma ? createDeliveryRepository(prisma) : null,
   wishlistRepository = prisma ? createWishlistRepository(prisma) : null,
   invoiceRepository = prisma ? createInvoiceRepository(prisma) : null,
+  supportRepository = prisma ? createSupportRepository(prisma) : null,
+  supportHub = createSupportHub(),
   discountNotifier,
   invoiceDir,
   logger = console,
@@ -92,6 +102,7 @@ function createApp({
     saltRounds: config.bcryptRounds,
   });
   const productService = createProductService({ productRepository, categoryRepository });
+  const supportService = createSupportService({ supportRepository, supportHub });
   const reviewService = createReviewService({ reviewRepository });
   const categoryService = createCategoryService({ categoryRepository });
   const deliveryService = createDeliveryService({ deliveryRepository });
@@ -134,11 +145,13 @@ function createApp({
   app.use('/api/revenue', createRevenueRouter(deps));
   app.use('/api/returns', createReturnsRouter(deps));
   app.use('/api/deliveries', createDeliveryRouter({ ...deps, deliveryService }));
+  app.use('/api/shipments', createShipmentRouter({ ...deps, deliveryService }));
   app.use('/api/products', createProductRouter({ ...deps, productService, discountService }));
   app.use('/api/wishlist', createWishlistRouter({ ...deps, wishlistService }));
   app.use('/api/invoices', createInvoiceRouter({ ...deps, invoiceListService }));
   app.use('/api/categories', createCategoryRouter({ ...deps, productService, categoryService }));
   app.use('/api/reviews', createReviewRouter({ ...deps, reviewService }));
+  app.use('/api/support', createSupportRouter({ ...deps, supportService, supportHub }));
 
   // --- Last: unknown URLs and the error handler ------------------------------
   app.use(notFound);

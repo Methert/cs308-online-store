@@ -62,6 +62,8 @@ function createReturnsRouter({ prisma, authenticate, requireRole }) {
       const affected = await tx.$executeRaw`
         UPDATE return_requests
         SET    status      = ${newStatus}::return_status,
+               -- A decided request records who decided and when (database rule
+               -- return_requests_review_check, issue #54).
                reviewed_by = ${req.user.id},
                reviewed_at = NOW()
         WHERE  id     = ${id}

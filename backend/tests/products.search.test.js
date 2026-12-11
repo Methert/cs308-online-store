@@ -39,6 +39,47 @@ describe('search (?q=)', () => {
     expect(names(res)).toEqual(['Charmander']);
   });
 
+  // Sprint 4 Review: the shop's "Include descriptions" box, e.g. searching "Base Set".
+  test('finds the cards of a set by the set name ("Base Set")', async () => {
+    const { app } = await setup();
+
+    // None of these cards has "Base Set" in its name or its description text.
+    const res = await request(app).get(`/api/products?q=${encodeURIComponent('base set')}`);
+
+    expect(names(res)).toEqual(['Blastoise', 'Charizard']);
+  });
+
+  test('descriptions=false searches card names only', async () => {
+    const { app } = await setup();
+
+    const setName = await request(app).get('/api/products?q=base%20set&descriptions=false');
+    const descriptionWord = await request(app).get('/api/products?q=lizard&descriptions=false');
+    const cardName = await request(app).get('/api/products?q=pikachu&descriptions=false');
+
+    expect(names(setName)).toEqual([]);
+    expect(names(descriptionWord)).toEqual([]);
+    expect(names(cardName)).toEqual(['Pikachu']);
+  });
+
+  test('descriptions=true is the default', async () => {
+    const { app } = await setup();
+
+    const res = await request(app).get('/api/products?q=lizard&descriptions=true');
+
+    expect(names(res)).toEqual(['Charmander']);
+  });
+
+  test('descriptions must be true or false', async () => {
+    const { app } = await setup();
+
+    const res = await request(app).get('/api/products?q=pika&descriptions=yes');
+
+    expect(res.status).toBe(400);
+    expect(res.body.details).toEqual([
+      { field: 'descriptions', message: 'descriptions must be true or false' },
+    ]);
+  });
+
   test('ignores letter case', async () => {
     const { app } = await setup();
 
@@ -146,6 +187,43 @@ describe('sort (?sort=)', () => {
     const res = await request(app).get('/api/products?sort=price_desc');
 
     expect(res.body.data.products.map((p) => p.price)).toEqual([450, 129.9, 36.9, 22.5, 22.5]);
+  });
+
+  // Issue #51: sorting by price must use the price the customer pays.
+  test('a discounted card moves to its real place in the price order', async () => {
+    const { app, seeded, bearerFor } = await setup();
+    // The 450.00 Base Set Charizard at 90% off costs 45.00.
+    await request(app)
+      .patch(`/api/products/${seeded.baseCharizard.id}/discount`)
+      .set('Authorization', bearerFor('sales_manager'))
+      .send({ discountPercent: 90 });
+
+    const asc = await request(app).get('/api/products?sort=price_asc');
+    const desc = await request(app).get('/api/products?sort=price_desc');
+
+    expect(asc.body.data.products.map((p) => p.discountedPrice)).toEqual([
+      22.5, 22.5, 36.9, 45, 129.9,
+    ]);
+    expect(desc.body.data.products.map((p) => p.discountedPrice)).toEqual([
+      129.9, 45, 36.9, 22.5, 22.5,
+    ]);
+  });
+
+  test('price sort with a discount still splits into pages without gaps', async () => {
+    const { app, seeded, bearerFor } = await setup();
+    await request(app)
+      .patch(`/api/products/${seeded.baseCharizard.id}/discount`)
+      .set('Authorization', bearerFor('sales_manager'))
+      .send({ discountPercent: 90 });
+
+    const page1 = await request(app).get('/api/products?sort=price_asc&limit=2&page=1');
+    const page2 = await request(app).get('/api/products?sort=price_asc&limit=2&page=2');
+    const page3 = await request(app).get('/api/products?sort=price_asc&limit=2&page=3');
+
+    const ids = [page1, page2, page3].flatMap((res) => res.body.data.products.map((p) => p.id));
+    expect(new Set(ids).size).toBe(5);
+    expect(page2.body.data.products.map((p) => p.discountedPrice)).toEqual([36.9, 45]);
+    expect(page1.body.data.pagination.total).toBe(5);
   });
 
   test('popularity puts the best sellers first and shows the copies sold', async () => {

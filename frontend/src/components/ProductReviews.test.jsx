@@ -5,8 +5,9 @@ import { api, deferred, failure, success } from '../test/api-fixture.js';
 import { readyBag, renderShop } from '../test/render-shop.jsx';
 
 async function openDetails(user, name = 'Bulbasaur') {
-  await user.click(screen.getByRole('button', { name: `View ${name} details` }));
-  return within(screen.getByRole('dialog', { name }));
+  await user.click(screen.getByRole('link', { name: `View ${name} details` }));
+  await screen.findByRole('heading', { level: 1, name });
+  return within(screen.getByRole('region', { name }));
 }
 
 test('public ratings and approved comments come from the API and comment text is escaped', async () => {
@@ -122,7 +123,7 @@ test('an expired token during submission returns to signed-out state', async () 
   expect(dialog.queryByRole('button', { name: 'Submit review' })).toBeNull();
 });
 
-test('a delayed review response for a previously closed card cannot replace the current card reviews', async () => {
+test('a delayed review response from a different card page cannot replace the current reviews', async () => {
   const user = userEvent.setup();
   const held = deferred();
   api.overrides.set('GET /api/reviews/product/173', () => held.promise);
@@ -130,7 +131,7 @@ test('a delayed review response for a previously closed card cannot replace the 
   await readyBag(0);
   let dialog = await openDetails(user, 'Pikachu');
   await dialog.findByText('Loading ratings and reviews...');
-  await user.click(dialog.getByRole('button', { name: 'Close card details' }));
+  await user.click(dialog.getByRole('link', { name: 'Back to shop' }));
   dialog = await openDetails(user);
   await dialog.findByText('No ratings yet');
   await act(async () => held.resolve(success({ ratingCount: 1, averageRating: 1, comments: [{ id: 999, comment: 'Wrong card review', authorName: 'Other', rating: 1 }] })));

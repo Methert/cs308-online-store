@@ -2,11 +2,15 @@
 // They behave like src/repositories/product.repository.js and category.repository.js, so the
 // route and service tests run without a database.
 const { AppError } = require('../../src/utils/AppError');
+const { discountedPrice } = require('../../src/utils/pricing');
+
+// Price sorts use the price after the discount, like the real repository (issue #51).
+const paid = (product) => discountedPrice(product.price, product.discountPercent);
 
 const COMPARE = {
   name_asc: (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id - b.id),
-  price_asc: (a, b) => a.price - b.price || a.id - b.id,
-  price_desc: (a, b) => b.price - a.price || a.id - b.id,
+  price_asc: (a, b) => paid(a) - paid(b) || a.id - b.id,
+  price_desc: (a, b) => paid(b) - paid(a) || a.id - b.id,
   newest: (a, b) => b.createdAt - a.createdAt || b.id - a.id,
 };
 
@@ -32,15 +36,17 @@ function createInMemoryCatalog() {
     soldCount: sales.get(product.id) ?? 0,
   });
 
-  function matches(product, { q, categoryId, status = 'active' }) {
+  function matches(product, { q, searchDescriptions = true, categoryId, status = 'active' }) {
     if (status === 'active' && !product.isActive) return false;
     if (status === 'inactive' && product.isActive) return false;
     if (categoryId !== undefined && product.categoryId !== categoryId) return false;
     if (q) {
       const needle = q.toLowerCase();
+      if (product.name.toLowerCase().includes(needle)) return true;
+      if (!searchDescriptions) return false;
+      const setName = categories.find((c) => c.id === product.categoryId)?.name ?? '';
       return (
-        product.name.toLowerCase().includes(needle) ||
-        product.description.toLowerCase().includes(needle)
+        product.description.toLowerCase().includes(needle) || setName.toLowerCase().includes(needle)
       );
     }
     return true;
@@ -53,8 +59,18 @@ function createInMemoryCatalog() {
   }
 
   const productRepository = {
-    async list({ q, categoryId, status, sort = 'name_asc', skip = 0, take = 20 }) {
-      const found = products.filter((p) => matches(p, { q, categoryId, status }));
+    async list({
+      q,
+      searchDescriptions = true,
+      categoryId,
+      status,
+      sort = 'name_asc',
+      skip = 0,
+      take = 20,
+    }) {
+      const found = products.filter((p) =>
+        matches(p, { q, searchDescriptions, categoryId, status }),
+      );
       const compare =
         sort === 'popularity'
           ? (a, b) => (sales.get(b.id) ?? 0) - (sales.get(a.id) ?? 0) || a.id - b.id

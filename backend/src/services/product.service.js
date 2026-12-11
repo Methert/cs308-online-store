@@ -39,7 +39,8 @@ function toPublicProduct(product) {
     stockQuantity: product.stockQuantity,
     inStock: product.stockQuantity > 0,
     warrantyStatus: product.warrantyStatus,
-    distributor: product.distributor,
+    // The database returns the distributors row; the API sends only its name.
+    distributor: product.distributor?.name ?? product.distributor ?? null,
     imageUrl: product.imageUrl ?? null,
     soldCount: product.soldCount ?? 0,
     category: toCategorySummary(product.category),
@@ -63,9 +64,10 @@ function toPagination({ page, limit, total }) {
 }
 
 function createProductService({ productRepository, categoryRepository }) {
-  async function list({ q, categoryId, status, sort, page, limit }, toView) {
+  async function list({ q, descriptions = true, categoryId, status, sort, page, limit }, toView) {
     const { items, total } = await productRepository.list({
       q,
+      searchDescriptions: descriptions,
       categoryId,
       status,
       sort,

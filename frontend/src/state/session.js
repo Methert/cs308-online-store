@@ -176,6 +176,19 @@ export function createShopSession() {
     }
   }
 
+  async function authorizedRequest(path, options = {}) {
+    if (!token || !state.user) throw new Error('Please sign in to continue.');
+    const current = version;
+    try {
+      const data = await request(path, { ...options, token });
+      if (current !== version) throw new Error('Your account changed. Please try again.');
+      return data;
+    } catch (error) {
+      if (current === version && error.status === 401) await expire();
+      throw error;
+    }
+  }
+
   return {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     getSnapshot: () => state,
@@ -225,17 +238,14 @@ export function createShopSession() {
       // The account bag stays on the server. Guests only see their guest identity's bag.
       await refreshCart();
     },
-    async authorizedRequest(path, options = {}) {
-      if (!token || !state.user) throw new Error('Please sign in to continue.');
+    authorizedRequest,
+    async updateProfile(body) {
       const current = version;
-      try {
-        const data = await request(path, { ...options, token });
-        if (current !== version) throw new Error('Your account changed. Please try again.');
-        return data;
-      } catch (error) {
-        if (current === version && error.status === 401) await expire();
-        throw error;
-      }
+      const data = await authorizedRequest('/auth/me', { method: 'PATCH', body });
+      if (current !== version) throw new Error('Your account changed. Please try again.');
+      if (data?.user?.id !== state.user?.id) throw new Error('The shop returned an incomplete profile.');
+      patch({ user: data.user });
+      return data.user;
     },
     setMessage: message => patch({ message }),
     onFocus() {

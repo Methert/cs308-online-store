@@ -53,13 +53,21 @@ describe('buildProductWhere', () => {
     expect(buildProductWhere({})).toEqual({ isActive: true });
   });
 
-  test('searches the name OR the description, ignoring case', () => {
+  test('searches the name OR the description OR the set name, ignoring case', () => {
     expect(buildProductWhere({ q: 'pika' })).toEqual({
       isActive: true,
       OR: [
         { name: { contains: 'pika', mode: 'insensitive' } },
         { description: { contains: 'pika', mode: 'insensitive' } },
+        { category: { name: { contains: 'pika', mode: 'insensitive' } } },
       ],
+    });
+  });
+
+  test('with "Include descriptions" off, searches names only', () => {
+    expect(buildProductWhere({ q: 'base set', searchDescriptions: false })).toEqual({
+      isActive: true,
+      OR: [{ name: { contains: 'base set', mode: 'insensitive' } }],
     });
   });
 
@@ -73,21 +81,67 @@ describe('buildProductWhere', () => {
 });
 
 describe('productRepository.list', () => {
-  test('sorts by price with the id as a tie breaker and pages with skip/take', async () => {
+  test('sorts by name with the id as a tie breaker and pages with skip/take', async () => {
     const prisma = mockPrisma();
     const repository = createProductRepository(prisma);
 
-    await repository.list({ sort: 'price_asc', skip: 40, take: 20 });
+    await repository.list({ sort: 'name_asc', skip: 40, take: 20 });
 
     expect(prisma.product.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        orderBy: [{ price: 'asc' }, { id: 'asc' }],
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
         skip: 40,
         take: 20,
         where: { isActive: true },
       }),
     );
     expect(prisma.product.count).toHaveBeenCalledWith({ where: { isActive: true } });
+  });
+
+  // Issue #51: a 60.00 card with 90% off costs 6.00 and must come before a 10.00 card.
+  function pricedPrisma() {
+    const rows = [
+      { id: 1, price: '60.00', discountPercent: 90 }, // pays 6.00
+      { id: 2, price: '10.00', discountPercent: 0 }, // pays 10.00
+      { id: 3, price: '8.00', discountPercent: 0 }, // pays 8.00
+      { id: 4, price: '12.00', discountPercent: 50 }, // pays 6.00, same as id 1
+    ];
+    return mockPrisma({
+      product: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce(rows) // every matching product with its price and discount
+          .mockImplementationOnce(({ where }) =>
+            Promise.resolve(where.id.in.map((id) => ({ id, name: `Card ${id}` }))),
+          ),
+      },
+    });
+  }
+
+  test('price_asc sorts by the price after the discount (issue #51)', async () => {
+    const prisma = pricedPrisma();
+    const repository = createProductRepository(prisma);
+
+    const result = await repository.list({ sort: 'price_asc', skip: 0, take: 10 });
+
+    // 6.00 (id 1), 6.00 (id 4, same price so by id), 8.00, 10.00
+    expect(result.items.map((p) => p.id)).toEqual([1, 4, 3, 2]);
+    expect(result.total).toBe(4);
+    expect(prisma.product.findMany.mock.calls[0][0]).toEqual({
+      where: { isActive: true },
+      select: { id: true, price: true, discountPercent: true },
+    });
+  });
+
+  test('price_desc puts the most expensive price after the discount first, and pages', async () => {
+    const prisma = pricedPrisma();
+    const repository = createProductRepository(prisma);
+
+    const result = await repository.list({ sort: 'price_desc', skip: 1, take: 2 });
+
+    // full order: 10.00 (id 2), 8.00 (id 3), 6.00 (id 1), 6.00 (id 4) -> page = ids 3 and 1
+    expect(result.items.map((p) => p.id)).toEqual([3, 1]);
+    expect(result.total).toBe(4);
   });
 
   test('popularity counts copies sold, ignoring cancelled orders', async () => {

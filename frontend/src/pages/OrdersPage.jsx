@@ -5,6 +5,7 @@ import { loadCatalog } from '../state/catalog.js';
 import { filterOrders, formatDate, sortOrders, statusLabels, stepIndex, steps } from '../state/orders.js';
 import { fromServerOrder } from '../state/orders-api.js';
 import { Loading, RequestError } from '../components/RequestState.jsx';
+import { ReturnRequestForm } from '../components/ReturnRequestForm.jsx';
 import { useShop } from '../state/ShopContext.jsx';
 import './pages.css';
 
@@ -43,6 +44,7 @@ function OrderCard({ order, isNew, cancelling, cancelError, onCancel }) {
       </button>
     </div>}
     {cancelError && <p className="account-error" role="alert">{cancelError}</p>}
+    {order.status === 'delivered' && <ReturnRequestForm order={order} />}
   </article>;
 }
 
