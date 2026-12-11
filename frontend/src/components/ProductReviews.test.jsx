@@ -137,3 +137,36 @@ test('a delayed review response from a different card page cannot replace the cu
   await act(async () => held.resolve(success({ ratingCount: 1, averageRating: 1, comments: [{ id: 999, comment: 'Wrong card review', authorName: 'Other', rating: 1 }] })));
   await waitFor(() => expect(dialog.queryByText('Wrong card review')).toBeNull());
 });
+
+test('already-reviewed delivered items from the server do not show the review form', async () => {
+  const user = userEvent.setup();
+  api.signIn();
+  api.overrides.set('GET /api/orders', success({
+    orders: [{
+      id: 90,
+      userId: 99,
+      status: 'delivered',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      deliveryAddress: 'Istanbul',
+      totalPrice: '10.00',
+      items: [{ id: 501, productId: 166, quantity: 1, unitPrice: '10.00', product: { id: 166, name: 'Bulbasaur' }, review: { id: 77 } }],
+    }],
+  }));
+  renderShop();
+  await readyBag(0);
+  const dialog = await openDetails(user);
+  expect(await dialog.findByText(/No unreviewed delivered purchases/)).toBeTruthy();
+  expect(dialog.queryByRole('button', { name: 'Submit review' })).toBeNull();
+});
+
+test('signing out clears customer review state and shows the sign-in prompt', async () => {
+  const user = userEvent.setup();
+  api.signIn();
+  renderShop();
+  await readyBag(0);
+  const dialog = await openDetails(user);
+  await dialog.findByRole('button', { name: 'Submit review' });
+  await user.click(screen.getByRole('button', { name: 'Sign out' }));
+  expect(await dialog.findByRole('link', { name: 'Sign in' })).toBeTruthy();
+  expect(dialog.queryByRole('button', { name: 'Submit review' })).toBeNull();
+});

@@ -251,6 +251,8 @@ describe('checkout charges the discounted price (POST /api/orders)', () => {
       cart: { findUnique: jest.fn().mockResolvedValue({ id: 10, items: cartItems }) },
       cartItem: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
       order: { create: jest.fn().mockResolvedValue({ id: 7, items: [] }) },
+      orderItem: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      shipment: { create: jest.fn().mockResolvedValue({ id: 1 }) },
       payment: { create: jest.fn().mockResolvedValue({ id: 1 }) },
       $executeRaw: jest.fn().mockResolvedValue(1),
       $transaction: jest.fn(),

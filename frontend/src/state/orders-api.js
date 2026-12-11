@@ -13,6 +13,7 @@ export function fromServerOrder(order) {
       return {
         id: item.id, productId: item.productId, name: item.product?.name ?? 'Card',
         price: Math.round(Number(item.unitPrice) * 100), quantity: item.quantity,
+        reviewed: Boolean(item.review),
         shipmentId, shipmentStatus: shipment?.status ?? null,
         shipmentDistributor: distributorName(shipment?.distributor),
         productDistributor: distributorName(item.product?.distributor),
@@ -46,7 +47,7 @@ export function groupOrderItems(order, catalogById) {
 
 export function eligiblePurchases(orders, productId, excluded = []) {
   return orders.filter(order => order.status === 'delivered').flatMap(order =>
-    order.items.filter(item => item.productId === productId && !excluded.includes(item.id))
+    order.items.filter(item => item.productId === productId && !item.review && !item.reviewed && !excluded.includes(item.id))
       .map(item => ({ orderItemId: item.id, orderId: order.id, date: order.createdAt })),
   );
 }

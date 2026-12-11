@@ -18,6 +18,7 @@ const { AppError }          = require('../utils/AppError');
 const { ROLES }             = require('../constants/roles');
 const { createInvoiceService } = require('../services/invoice.service');
 const { createReturnService }  = require('../services/return.service');
+const { createShipmentsForOrder } = require('../db/shipments');
 // Shared validation, same as every other route (added by Berat for consistent API errors).
 const { validateBody }      = require('../middleware/validateBody');
 const { parseId }           = require('../validators/common');
@@ -37,6 +38,7 @@ const ORDER_INCLUDE = {
   items: {
     include: {
       product: { select: { id: true, name: true, imageUrl: true } },
+      review: { select: { id: true } },
     },
   },
 };
@@ -135,6 +137,8 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
           bankReference: `MOCK-${Date.now()}`,
         },
       });
+
+      await createShipmentsForOrder(tx, newOrder.id);
 
       await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
 

@@ -10,6 +10,7 @@ import { WishlistButton } from '../components/WishlistButton.jsx';
 import './pages.css';
 
 const metadata = [
+  ['id', 'Card ID'],
   ['serial', 'Serial number'],
   ['warranty', 'Warranty'],
   ['distributor', 'Distributor'],
@@ -55,7 +56,10 @@ function CardDetails({ cardId }) {
         <div>
           <p className="card-id">{cardLabel(card)}</p>
           <p className="detail-description">{rarityLabel(card)} · {card.conditionLabel ?? 'Near mint'} · English</p>
-          <p className="detail-description">{card.description}</p>
+          <section className="card-description" aria-labelledby="card-description-title">
+            <h2 id="card-description-title">Description</h2>
+            <p className="detail-description">{card.description}</p>
+          </section>
           <dl className="card-metadata">
             {metadata.filter(([field]) => card[field]).map(([field, label]) => <div key={field}>
               <dt>{label}</dt><dd>{card[field]}</dd>
