@@ -213,8 +213,50 @@ test('a card URL opens its own page without going through the catalog', async ()
   expect(screen.queryByRole('heading', { name: 'Shop singles' })).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(api.calls.some(call => call.path === '/api/products/173')).toBe(true);
+  const description = within(screen.getByRole('region', { name: 'Description' }));
+  expect(description.getByRole('heading', { level: 2, name: 'Description' })).toBeTruthy();
+  expect(description.getByText(api.products.find(product => product.id === 173).description)).toBeTruthy();
+  expect(screen.getByText('Card ID').nextElementSibling.textContent).toBe('173');
   await user.click(screen.getByRole('link', { name: 'Back to shop' }));
   expect(screen.getByRole('heading', { name: 'Shop singles' })).toBeTruthy();
+});
+
+test('the shop and card page add the selected quantity and account for copies already in the bag', async () => {
+  const user = userEvent.setup();
+  renderShop();
+  await readyBag(0);
+  const quantity = () => screen.getByRole('combobox', { name: 'Quantity to add: Pikachu' });
+  const add = () => screen.getByRole('button', { name: 'Add to bag: Pikachu' });
+  await user.selectOptions(quantity(), '3');
+  await user.click(add());
+  await readyBag(3);
+  expect(api.calls.find(call => call.method === 'POST' && call.path === '/api/cart/items').body)
+    .toEqual({ productId: 173, quantity: 3 });
+
+  await user.click(screen.getByRole('link', { name: 'View Pikachu details' }));
+  await screen.findByRole('heading', { level: 1, name: 'Pikachu' });
+  expect(within(quantity()).getAllByRole('option').map(option => option.value)).toEqual(['1', '2', '3', '4']);
+  await user.selectOptions(quantity(), '2');
+  await user.click(add());
+  await readyBag(5);
+  expect(api.calls.find(call => call.method === 'PUT' && call.path === '/api/cart/items/173').body)
+    .toEqual({ quantity: 5 });
+  expect(quantity().value).toBe('1');
+});
+
+test('quantity choices respect the bag limit even when more stock is available', async () => {
+  const user = userEvent.setup();
+  api.products.find(product => product.id === 173).stockQuantity = 150;
+  api.guestCarts.set(guestId, [{ id: 173, quantity: 98 }]);
+  await act(() => loadCatalog());
+  renderShop();
+  await readyBag(98);
+  const quantity = screen.getByRole('combobox', { name: 'Quantity to add: Pikachu' });
+  expect(within(quantity).getAllByRole('option').map(option => option.value)).toEqual(['1']);
+  await user.click(screen.getByRole('button', { name: 'Add to bag: Pikachu' }));
+  await readyBag(99);
+  expect(screen.getByRole('button', { name: 'Bag limit reached: Pikachu' }).disabled).toBe(true);
+  expect(screen.queryByRole('combobox', { name: 'Quantity to add: Pikachu' })).toBeNull();
 });
 
 test('two editions with the same name have distinct links that resolve the matching listing', async () => {
