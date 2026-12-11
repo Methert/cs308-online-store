@@ -35,7 +35,13 @@ export function ProductReviews({ productId }) {
   }, [productId, reload]);
 
   useEffect(() => {
-    if (authStatus !== 'ready' || user?.role !== 'customer') return;
+    if (authStatus !== 'ready' || user?.role !== 'customer') {
+      setPurchases({ status: 'idle', userId: null, orders: [] });
+      setReviewed([]);
+      setError('');
+      setSuccess('');
+      return;
+    }
     const controller = new AbortController();
     const userId = user.id;
     setPurchases({ status: 'loading', userId, orders: [] });

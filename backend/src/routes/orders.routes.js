@@ -37,6 +37,7 @@ const ORDER_INCLUDE = {
   items: {
     include: {
       product: { select: { id: true, name: true, imageUrl: true } },
+      review: { select: { id: true } },
     },
   },
 };
