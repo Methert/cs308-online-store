@@ -231,6 +231,8 @@ button:disabled { cursor: wait; }
 .card-price del { color: var(--muted); font-size: .8em; font-weight: 400; }
 .wishlist-nav { font-weight: 600; }
 .wishlist-nav:hover, a.account-identity:hover { text-decoration: underline; }
+.orders-nav { font-weight: 600; }
+.orders-nav:hover { text-decoration: underline; }
 .wishlist-control, .product-info > .wishlist-button { margin-top: 8px; }
 .wishlist-button { min-height: 36px; padding: 6px 10px; }
 .wishlist-control .account-error { margin-top: 4px; }

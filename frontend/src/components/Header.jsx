@@ -26,6 +26,7 @@ export function Header({ onOpenBag }) {
           <Link className="sign-in-link" to="/sign-in">Sign in</Link>
           <Link className="sign-up-link" to="/sign-up">Sign up</Link>
         </div>}
+        {(!user || user.role === 'customer') && <Link className="orders-nav" to="/orders">My orders</Link>}
         {(!user || user.role === 'customer') && <Link className="wishlist-nav" to="/wishlist">Wish list</Link>}
         <button className="cart-button" type="button" onClick={onOpenBag}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16l1 13H3L4 8Zm4 0V6a4 4 0 0 1 8 0v2" /></svg>
