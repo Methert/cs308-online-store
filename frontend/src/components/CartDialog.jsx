@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { Link } from 'react-router';
 import { money } from '../state/cart.js';
-import { findCard } from '../state/catalog.js';
+import { useCatalog } from '../state/catalog.js';
 import { useShop } from '../state/ShopContext.jsx';
 import { CardImage, CardPrice } from './ProductCard.jsx';
 import { Modal } from './Modal.jsx';
@@ -10,6 +10,7 @@ import { BagStatus } from './BagStatus.jsx';
 
 export function CartDialog({ open, onClose }) {
   const { cart, cents, updateQuantity, cartStatus, cartBusy, mergePending, authStatus, sessionError, retrySession } = useShop();
+  const { cards, source } = useCatalog();
   const busy = cartBusy || cartStatus !== 'ready' || mergePending || authStatus !== 'ready';
   const closeButton = useRef(null);
   async function changeItem(item, delta) {
@@ -27,12 +28,15 @@ export function CartDialog({ open, onClose }) {
     <BagStatus />
     <div className="cart-items">
       {cart.length ? cart.map(item => {
-        const card = item.card ?? findCard(item.id);
+        const catalogCard = cards.find(product => product.id === item.id);
+        const card = item.card ?? catalogCard;
         if (!card) return null;
+        const distributor = card.distributor ?? catalogCard?.distributor;
         return <article className="cart-row" key={item.id}>
           <CardImage card={card} />
           <div>
             <h3>{card.name}</h3><p><CardPrice card={card} suffix=" each" /></p>
+            <p>Distributor: {distributor ?? (source === 'idle' || source === 'loading' ? 'Loading…' : 'Unavailable')}</p>
             <div className="cart-controls">
               <button type="button" disabled={busy || item.quantity - 1 > Math.min(card.stock, 99)} onClick={() => changeItem(item, -1)} aria-label={`Decrease ${card.name} quantity`}>−</button>
               <span aria-label={`Quantity ${item.quantity}`}>{item.quantity}</span>
