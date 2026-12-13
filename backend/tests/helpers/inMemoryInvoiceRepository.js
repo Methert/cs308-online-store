@@ -55,6 +55,12 @@ function createInMemoryInvoiceRepository() {
       };
     },
 
+    async listForCustomer(userId) {
+      return invoices
+        .filter((i) => i.order.user.id === userId)
+        .sort((a, b) => b.createdAt - a.createdAt || b.id - a.id);
+    },
+
     async findById(id) {
       return invoices.find((i) => i.id === id) ?? null;
     },

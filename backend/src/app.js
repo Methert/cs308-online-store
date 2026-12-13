@@ -45,6 +45,11 @@ const { createSupportHub } = require('./services/supportHub');
 const { createSupportRepository } = require('./repositories/support.repository');
 const { createSupportService } = require('./services/support.service');
 const { createSupportRouter } = require('./routes/support.routes');
+const {
+  createSupportAttachmentRepository,
+} = require('./repositories/supportAttachment.repository');
+const { createSupportAttachmentService } = require('./services/supportAttachment.service');
+const { createSupportAttachmentRouter } = require('./routes/supportAttachments.routes');
 const { ROLES } = require('./constants/roles');
 
 /**
@@ -60,6 +65,8 @@ const { ROLES } = require('./constants/roles');
  * @param {object} [options.invoiceRepository]   default: built from prisma; tests pass a fake
  * @param {object} [options.discountNotifier]    emails wish-list users; tests pass a fake
  * @param {string} [options.invoiceDir]          folder of the invoice PDFs; tests pass a temp one
+ * @param {object} [options.supportAttachmentRepository]  default: built from prisma; tests pass a fake
+ * @param {string} [options.attachmentDir]       folder of the chat files; tests pass a temp one
  * @param {object} [options.logger]
  */
 function createApp({
@@ -75,8 +82,10 @@ function createApp({
   invoiceRepository = prisma ? createInvoiceRepository(prisma) : null,
   supportRepository = prisma ? createSupportRepository(prisma) : null,
   supportHub = createSupportHub(),
+  supportAttachmentRepository = prisma ? createSupportAttachmentRepository(prisma) : null,
   discountNotifier,
   invoiceDir,
+  attachmentDir,
   logger = console,
 }) {
   const app = express();
@@ -103,6 +112,12 @@ function createApp({
   });
   const productService = createProductService({ productRepository, categoryRepository });
   const supportService = createSupportService({ supportRepository, supportHub });
+  const supportAttachmentService = createSupportAttachmentService({
+    supportService,
+    supportAttachmentRepository,
+    supportHub,
+    ...(attachmentDir ? { attachmentDir } : {}),
+  });
   const reviewService = createReviewService({ reviewRepository });
   const categoryService = createCategoryService({ categoryRepository });
   const deliveryService = createDeliveryService({ deliveryRepository });
@@ -151,6 +166,8 @@ function createApp({
   app.use('/api/invoices', createInvoiceRouter({ ...deps, invoiceListService }));
   app.use('/api/categories', createCategoryRouter({ ...deps, productService, categoryService }));
   app.use('/api/reviews', createReviewRouter({ ...deps, reviewService }));
+  // Chat files first; every other /api/support URL goes on to Can's chat router.
+  app.use('/api/support', createSupportAttachmentRouter({ ...deps, supportAttachmentService }));
   app.use('/api/support', createSupportRouter({ ...deps, supportService, supportHub }));
 
   // --- Last: unknown URLs and the error handler ------------------------------
