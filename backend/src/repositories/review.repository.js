@@ -25,6 +25,16 @@ function createReviewRepository(prisma) {
       });
     },
 
+    // Adds a comment to a rating-only review. Returns null when the review already has one.
+    async addComment(id, comment) {
+      const { count } = await prisma.review.updateMany({
+        where: { id, comment: null },
+        data: { comment, commentStatus: 'pending', moderatedBy: null },
+      });
+      if (count === 0) return null;
+      return prisma.review.findUnique({ where: { id } });
+    },
+
     listByProduct(productId) {
       return prisma.review.findMany({
         where: { productId },

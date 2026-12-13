@@ -33,6 +33,15 @@ function createInMemoryReviewRepository({ orderItems = [], reviews = [] } = {}) 
       return review;
     },
 
+    async addComment(id, comment) {
+      const review = storedReviews.find((r) => r.id === id);
+      if (!review || review.comment !== null) return null;
+      review.comment = comment;
+      review.commentStatus = 'pending';
+      review.moderatedBy = null;
+      return review;
+    },
+
     async listByProduct(productId) {
       return storedReviews
         .filter((r) => r.productId === productId)

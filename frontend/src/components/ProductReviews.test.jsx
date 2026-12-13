@@ -149,7 +149,7 @@ test('already-reviewed delivered items from the server do not show the review fo
       createdAt: '2026-12-01T10:00:00.000Z',
       deliveryAddress: 'Istanbul',
       totalPrice: '10.00',
-      items: [{ id: 501, productId: 166, quantity: 1, unitPrice: '10.00', product: { id: 166, name: 'Bulbasaur' }, review: { id: 77 } }],
+      items: [{ id: 501, productId: 166, quantity: 1, unitPrice: '10.00', product: { id: 166, name: 'Bulbasaur' }, review: { id: 77, rating: 4, commentStatus: 'approved' } }],
     }],
   }));
   renderShop();
@@ -157,6 +157,72 @@ test('already-reviewed delivered items from the server do not show the review fo
   const dialog = await openDetails(user);
   expect(await dialog.findByText(/No unreviewed delivered purchases/)).toBeTruthy();
   expect(dialog.queryByRole('button', { name: 'Submit review' })).toBeNull();
+});
+
+function ratedOnlyOrders(review) {
+  return success({
+    orders: [{
+      id: 90,
+      userId: 99,
+      status: 'delivered',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      deliveryAddress: 'Istanbul',
+      totalPrice: '10.00',
+      items: [{ id: 501, productId: 166, quantity: 1, unitPrice: '10.00', product: { id: 166, name: 'Bulbasaur' }, review }],
+    }],
+  });
+}
+
+test('a rating sent without a comment can get its comment later on the same page (#76)', async () => {
+  const user = userEvent.setup();
+  api.signIn();
+  api.overrides.set('PATCH /api/reviews/1/comment', ({ body }) => success({ review: { id: 1, rating: 4, comment: body.comment, commentStatus: 'pending' } }));
+  renderShop();
+  await readyBag(0);
+  const dialog = await openDetails(user);
+  await user.selectOptions(await dialog.findByRole('combobox', { name: 'Your rating' }), '4');
+  await user.click(dialog.getByRole('button', { name: 'Submit review' }));
+  expect(await dialog.findByText('Your rating was submitted.')).toBeTruthy();
+  expect(dialog.getByRole('heading', { name: 'Add a comment to your rating' })).toBeTruthy();
+  expect(dialog.getByText('You rated this card 4 out of 5.')).toBeTruthy();
+  expect(dialog.getByRole('button', { name: 'Add comment' }).disabled).toBe(true);
+  await user.type(dialog.getByLabelText('Comment'), 'Sharp corners');
+  await user.click(dialog.getByRole('button', { name: 'Add comment' }));
+  expect(await dialog.findByText('Your comment was added. It will appear after manager approval.')).toBeTruthy();
+  expect(api.calls.find(call => call.path === '/api/reviews/1/comment').body).toEqual({ comment: 'Sharp corners' });
+  expect(dialog.queryByRole('button', { name: 'Add comment' })).toBeNull();
+  expect(dialog.queryByText('Sharp corners')).toBeNull();
+});
+
+test('a rating-only review from an earlier visit offers only the comment form (#76)', async () => {
+  const user = userEvent.setup();
+  api.signIn();
+  api.overrides.set('GET /api/orders', ratedOnlyOrders({ id: 77, rating: 3, commentStatus: null }));
+  api.overrides.set('PATCH /api/reviews/77/comment', ({ body }) => success({ review: { id: 77, rating: 3, comment: body.comment, commentStatus: 'pending' } }));
+  renderShop();
+  await readyBag(0);
+  const dialog = await openDetails(user);
+  expect(await dialog.findByText('You rated this card 3 out of 5.')).toBeTruthy();
+  expect(dialog.queryByRole('button', { name: 'Submit review' })).toBeNull();
+  expect(dialog.queryByText(/No unreviewed delivered purchases/)).toBeNull();
+  await user.type(dialog.getByLabelText('Comment'), 'Arrived well packed');
+  await user.click(dialog.getByRole('button', { name: 'Add comment' }));
+  expect(await dialog.findByText('Your comment was added. It will appear after manager approval.')).toBeTruthy();
+  expect(api.calls.find(call => call.path === '/api/reviews/77/comment').body).toEqual({ comment: 'Arrived well packed' });
+});
+
+test('a later comment rejected by the server as a duplicate removes the comment form (#76)', async () => {
+  const user = userEvent.setup();
+  api.signIn();
+  api.overrides.set('GET /api/orders', ratedOnlyOrders({ id: 77, rating: 5, commentStatus: null }));
+  api.overrides.set('PATCH /api/reviews/77/comment', failure('This review already has a comment', 409));
+  renderShop();
+  await readyBag(0);
+  const dialog = await openDetails(user);
+  await user.type(await dialog.findByLabelText('Comment'), 'Second try');
+  await user.click(dialog.getByRole('button', { name: 'Add comment' }));
+  expect((await dialog.findByRole('alert')).textContent).toContain('already has a comment');
+  expect(dialog.queryByRole('button', { name: 'Add comment' })).toBeNull();
 });
 
 test('signing out clears customer review state and shows the sign-in prompt', async () => {

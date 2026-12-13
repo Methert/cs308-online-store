@@ -135,4 +135,110 @@ describe('Reviews & Moderation API (Req #5 & #12)', () => {
       .send({ decision: 'approved' });
     expect(modRes.status).toBe(403);
   });
+
+  describe('adding a comment later to a rating-only review (#76)', () => {
+    async function rateOnly(app, bearerFor, rating = 3) {
+      const res = await request(app)
+        .post('/api/reviews')
+        .set('Authorization', bearerFor('customer', 1))
+        .send({ orderItemId: 1, rating });
+      expect(res.status).toBe(201);
+      expect(res.body.data.review.commentStatus).toBeNull();
+      return res.body.data.review.id;
+    }
+
+    test('adds the comment as pending and keeps the rating', async () => {
+      const { app, bearerFor } = setupWithOrders();
+      const reviewId = await rateOnly(app, bearerFor, 3);
+
+      const res = await request(app)
+        .patch(`/api/reviews/${reviewId}/comment`)
+        .set('Authorization', bearerFor('customer', 1))
+        .send({ comment: '  Corners are sharp  ' });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.review).toMatchObject({
+        id: reviewId,
+        rating: 3,
+        comment: 'Corners are sharp',
+        commentStatus: 'pending',
+      });
+
+      const publicRes = await request(app).get('/api/reviews/product/42');
+      expect(publicRes.body.data.ratingCount).toBe(1);
+      expect(publicRes.body.data.averageRating).toBe(3);
+      expect(publicRes.body.data.comments).toEqual([]);
+
+      const queue = await request(app)
+        .get('/api/reviews/moderation/pending')
+        .set('Authorization', bearerFor('product_manager', 50));
+      expect(queue.body.data.reviews.map((r) => r.id)).toEqual([reviewId]);
+    });
+
+    test('the later comment appears after product manager approval', async () => {
+      const { app, bearerFor } = setupWithOrders();
+      const reviewId = await rateOnly(app, bearerFor, 5);
+      await request(app)
+        .patch(`/api/reviews/${reviewId}/comment`)
+        .set('Authorization', bearerFor('customer', 1))
+        .send({ comment: 'Added later' });
+      await request(app)
+        .patch(`/api/reviews/${reviewId}/moderate`)
+        .set('Authorization', bearerFor('product_manager', 50))
+        .send({ decision: 'approved' });
+
+      const publicRes = await request(app).get('/api/reviews/product/42');
+      expect(publicRes.body.data.comments.map((c) => c.comment)).toEqual(['Added later']);
+    });
+
+    test('a review can get only one comment', async () => {
+      const { app, bearerFor } = setupWithOrders();
+      const withComment = await request(app)
+        .post('/api/reviews')
+        .set('Authorization', bearerFor('customer', 1))
+        .send({ orderItemId: 1, rating: 4, comment: 'First' });
+
+      const res = await request(app)
+        .patch(`/api/reviews/${withComment.body.data.review.id}/comment`)
+        .set('Authorization', bearerFor('customer', 1))
+        .send({ comment: 'Second' });
+      expect(res.status).toBe(409);
+    });
+
+    test("another customer cannot comment on someone else's review", async () => {
+      const { app, bearerFor } = setupWithOrders();
+      const reviewId = await rateOnly(app, bearerFor);
+      const res = await request(app)
+        .patch(`/api/reviews/${reviewId}/comment`)
+        .set('Authorization', bearerFor('customer', 4))
+        .send({ comment: 'Not mine' });
+      expect(res.status).toBe(403);
+    });
+
+    test('rejects an empty comment, an unknown review and non-customers', async () => {
+      const { app, bearerFor } = setupWithOrders();
+      const reviewId = await rateOnly(app, bearerFor);
+
+      const empty = await request(app)
+        .patch(`/api/reviews/${reviewId}/comment`)
+        .set('Authorization', bearerFor('customer', 1))
+        .send({ comment: '   ' });
+      expect(empty.status).toBe(400);
+
+      const unknown = await request(app)
+        .patch('/api/reviews/999/comment')
+        .set('Authorization', bearerFor('customer', 1))
+        .send({ comment: 'Hello' });
+      expect(unknown.status).toBe(404);
+
+      const manager = await request(app)
+        .patch(`/api/reviews/${reviewId}/comment`)
+        .set('Authorization', bearerFor('product_manager', 50))
+        .send({ comment: 'Hello' });
+      expect(manager.status).toBe(403);
+
+      const guest = await request(app).patch(`/api/reviews/${reviewId}/comment`).send({ comment: 'Hello' });
+      expect(guest.status).toBe(401);
+    });
+  });
 });

@@ -51,3 +51,13 @@ export function eligiblePurchases(orders, productId, excluded = []) {
       .map(item => ({ orderItemId: item.id, orderId: order.id, date: order.createdAt })),
   );
 }
+
+// Purchases of this card that have a rating but no comment yet (#76): the customer can still add
+// a comment to them. An empty commentStatus means the review has no comment.
+export function commentablePurchases(orders, productId, excluded = []) {
+  return orders.flatMap(order =>
+    order.items.filter(item => item.productId === productId && item.review?.id && item.review.commentStatus == null
+      && !excluded.includes(item.review.id))
+      .map(item => ({ reviewId: item.review.id, orderItemId: item.id, orderId: order.id, rating: item.review.rating ?? null })),
+  );
+}
