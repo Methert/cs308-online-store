@@ -81,7 +81,7 @@ test('wrong login credentials display the server error and retain the guest bag'
   expect(localStorage.getItem(GUEST_KEY)).toBe(guestId);
 });
 
-test('sign-up sends required tax ID and address, validates confirmation and uses the returned display name', async () => {
+test('sign-up sends required tax ID and address, validates confirmation and then asks the customer to sign in', async () => {
   const user = userEvent.setup();
   renderShop('/sign-up');
   await readyBag(0);
@@ -99,10 +99,36 @@ test('sign-up sends required tax ID and address, validates confirmation and uses
   await user.clear(screen.getByLabelText('Confirm password'));
   await user.type(screen.getByLabelText('Confirm password'), 'School123');
   await user.click(screen.getByRole('button', { name: 'Create account' }));
-  expect((await screen.findByLabelText('Signed in as <b>Yavuz</b>')).textContent).toBe('<b>Yavuz</b>');
+  expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeTruthy();
+  expect(screen.getByText('Your account was created. Sign in to continue.').getAttribute('role')).toBe('status');
+  expect(screen.getByLabelText('Email address').value).toBe('yavuz@example.test');
+  expect(screen.getByLabelText('Password', { exact: true }).value).toBe('');
+  expect(screen.queryByLabelText('Signed in as <b>Yavuz</b>')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Sign in' })).toBeTruthy();
+  expect(sessionStorage.getItem(AUTH_KEY)).toBeNull();
   expect(api.calls.find(call => call.path === '/api/auth/register').body).toEqual({
     name: '<b>Yavuz</b>', email: 'yavuz@example.test', password: 'School123', taxId: '12345678901', homeAddress: '12 Sample Street',
   });
+});
+
+test('after sign-up the customer signs in with the filled-in email and only then the guest bag is combined', async () => {
+  const user = userEvent.setup();
+  api.guestCarts.set(guestId, [{ id: 173, quantity: 1 }]);
+  renderShop('/sign-in');
+  await readyBag(1);
+  await user.click(screen.getByRole('link', { name: 'Create an account' }));
+  await screen.findByRole('heading', { level: 1, name: 'Create an account' });
+  for (const [label, value] of [['Display name', 'Demo'], ['Email address', customer.email], ['Password', 'Customer123'], ['Confirm password', 'Customer123'], ['Tax ID', '12345678901'], ['Home address', '12 Sample Street']]) {
+    await user.type(screen.getByLabelText(label, { exact: true }), value);
+  }
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+  await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+  expect(api.calls.some(call => call.path === '/api/cart/merge')).toBe(false);
+  expect(localStorage.getItem(GUEST_KEY)).toBe(guestId);
+  await user.type(screen.getByLabelText('Password', { exact: true }), 'Customer123');
+  await user.click(screen.getByRole('button', { name: 'Sign in', exact: true }));
+  expect(await screen.findByLabelText('Signed in as Demo Customer')).toBeTruthy();
+  expect(api.calls.filter(call => call.path === '/api/cart/merge')).toHaveLength(1);
 });
 
 test('server validation errors appear beside their sign-up fields', async () => {

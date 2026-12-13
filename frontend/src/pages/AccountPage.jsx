@@ -28,7 +28,9 @@ export function AccountPage({ signUp = false }) {
   const location = useLocation();
   const heading = useRef(null);
   const pending = useRef(false);
-  const [fields, setFields] = useState(emptyAccount);
+  // After sign-up the customer lands here with their new email filled in.
+  const registeredEmail = !signUp && typeof location.state?.registeredEmail === 'string' ? location.state.registeredEmail : '';
+  const [fields, setFields] = useState(() => ({ ...emptyAccount, email: registeredEmail }));
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
@@ -65,7 +67,11 @@ export function AccountPage({ signUp = false }) {
       const body = { email: fields.email.trim().toLowerCase(), password: fields.password };
       if (signUp) Object.assign(body, { name: fields.name.trim(), taxId: fields.taxId.trim(), homeAddress: fields.homeAddress.trim() });
       const success = await (signUp ? register(body) : signIn(body));
-      if (success) {
+      if (success && signUp) {
+        setFields(emptyAccount);
+        // Keep the page the customer came from, so it opens after they sign in.
+        navigate('/sign-in', { replace: true, state: { from: destination, registeredEmail: body.email } });
+      } else if (success) {
         setFields(emptyAccount);
         navigate(destination, { replace: true });
       } else setError('Please wait for your bag to finish updating, then try again.');
@@ -89,6 +95,7 @@ export function AccountPage({ signUp = false }) {
     <div className="account-panel">
       <h1 id="account-title" ref={heading} tabIndex="-1">{signUp ? 'Create an account' : 'Sign in'}</h1>
       <p className="account-description">{signUp ? 'Join Peko Cards.' : 'Welcome back to Peko Cards.'}</p>
+      {registeredEmail && <p className="save-message" role="status">Your account was created. Sign in to continue.</p>}
       <form aria-labelledby="account-title" onSubmit={submit} noValidate aria-busy={submitting}>
         <fieldset className="account-fields" disabled={submitting}>
           {signUp && input('name', 'Display name', { autoComplete: 'nickname', maxLength: 100 })}

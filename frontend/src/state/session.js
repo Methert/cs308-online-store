@@ -195,7 +195,17 @@ export function createShopSession() {
     start() { started ??= initialize(); return started; },
     retrySession: initialize,
     signIn: fields => authenticate('login', fields),
-    signUp: fields => authenticate('register', fields),
+    // Creating an account does not sign the customer in (Progress Demo feedback): the sign-up page
+    // then sends them to the sign-in page. The guest bag stays a guest bag until they sign in.
+    async signUp(fields) {
+      if (locked || state.authStatus !== 'ready') return false;
+      locked = true;
+      try {
+        const data = await request('/auth/register', { method: 'POST', body: fields });
+        if (!data?.user?.id) throw new Error('The shop returned an incomplete sign-up response. Please try again.');
+        return true;
+      } finally { locked = false; }
+    },
     updateQuantity,
     async placeOrder(body) {
       if (!token || !state.user) throw new Error('Please sign in to place your order.');
