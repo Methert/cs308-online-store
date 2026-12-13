@@ -1,5 +1,6 @@
 // The managers' invoice list (requirements 11 and 12): view, print or save the invoices of a
-// date range. Creating invoices is Kerem's invoice.service.js; this file only reads them.
+// date range. Customers can see, print or save the invoices of their own orders.
+// Creating invoices is Kerem's invoice.service.js; this file only reads them.
 const path = require('path');
 const fs = require('fs');
 const { AppError } = require('../utils/AppError');
@@ -49,9 +50,14 @@ function startOfDay(dateText) {
 }
 
 function createInvoiceListService({ invoiceRepository, invoiceDir = INVOICE_DIR }) {
-  async function findOrThrow(id) {
+  // customerId: set when a customer asks. Another customer's invoice answers 404, the same as a
+  // missing one, so nobody can find out which invoice numbers exist.
+  async function findOrThrow(id, { customerId } = {}) {
     const invoice = await invoiceRepository.findById(id);
     if (!invoice) throw new AppError(404, 'Invoice not found');
+    if (customerId !== undefined && invoice.order?.user?.id !== customerId) {
+      throw new AppError(404, 'Invoice not found');
+    }
     return invoice;
   }
 
@@ -75,14 +81,20 @@ function createInvoiceListService({ invoiceRepository, invoiceDir = INVOICE_DIR 
       };
     },
 
-    async getInvoice(id) {
-      return toInvoiceDetail(await findOrThrow(id));
+    // The customer's own invoices ("My invoices"), newest first.
+    async listCustomerInvoices(customerId) {
+      const items = await invoiceRepository.listForCustomer(customerId);
+      return { invoices: items.map(toInvoiceSummary) };
+    },
+
+    async getInvoice(id, { customerId } = {}) {
+      return toInvoiceDetail(await findOrThrow(id, { customerId }));
     },
 
     // The full path of the invoice PDF, to send it to the browser for printing or saving.
     // Only the file name from the database is used, so the path can never leave INVOICE_DIR.
-    async getPdfFile(id) {
-      const invoice = await findOrThrow(id);
+    async getPdfFile(id, { customerId } = {}) {
+      const invoice = await findOrThrow(id, { customerId });
       if (!invoice.pdfPath) {
         throw new AppError(404, 'The PDF of this invoice is not ready yet');
       }

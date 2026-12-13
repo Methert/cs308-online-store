@@ -1,4 +1,5 @@
-// Reads the invoices table for the managers' invoice list (requirements 11 and 12).
+// Reads the invoices table for the managers' invoice list (requirements 11 and 12) and for the
+// customer's own invoices.
 // The invoices themselves are created by Kerem's invoice.service.js after each order.
 
 const WITH_ORDER = {
@@ -37,6 +38,15 @@ function createInvoiceRepository(prisma) {
         total: summary._count._all,
         totalAmount: Number(summary._sum.totalPrice ?? 0),
       };
+    },
+
+    // All invoices of one customer's orders, newest first ("My invoices", Sprint 5 Review).
+    listForCustomer(userId) {
+      return prisma.invoice.findMany({
+        where: { order: { userId } },
+        include: WITH_ORDER,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      });
     },
 
     // One invoice with the cards on the order (to view or print it).
