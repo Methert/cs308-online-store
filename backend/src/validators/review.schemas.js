@@ -7,6 +7,11 @@ const createReviewSchema = z.object({
   comment: z.string().trim().min(1).max(1000).optional(),
 });
 
+// A comment added later to a rating-only review (#76).
+const addCommentSchema = z.object({
+  comment: z.string().trim().min(1).max(1000),
+});
+
 const moderateCommentSchema = z.object({
   decision: z.enum(['approved', 'rejected']),
 });
@@ -21,6 +26,7 @@ function parseId(raw, label = 'Id') {
 
 module.exports = {
   createReviewSchema,
+  addCommentSchema,
   moderateCommentSchema,
   parseId,
 };

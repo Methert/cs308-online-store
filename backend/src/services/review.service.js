@@ -33,6 +33,28 @@ function createReviewService({ reviewRepository }) {
       });
     },
 
+    // #76: a customer who sent only a rating can add the comment later, once. The comment then
+    // waits for product manager approval; the rating is not changed.
+    async addComment(userId, reviewId, { comment }) {
+      const review = await reviewRepository.findById(reviewId);
+      if (!review) {
+        throw new AppError(404, 'Review not found');
+      }
+      if (review.userId !== userId) {
+        throw new AppError(403, 'You can only comment on your own review');
+      }
+      if (review.comment !== null && review.comment !== undefined) {
+        throw new AppError(409, 'This review already has a comment');
+      }
+      // The repository only writes when the comment is still empty, so two requests at the same
+      // time cannot both add one.
+      const updated = await reviewRepository.addComment(reviewId, comment.trim());
+      if (!updated) {
+        throw new AppError(409, 'This review already has a comment');
+      }
+      return updated;
+    },
+
     async getProductReviews(productId) {
       const allReviews = await reviewRepository.listByProduct(productId);
       const ratingCount = allReviews.length;

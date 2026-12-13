@@ -3,6 +3,7 @@ const express = require('express');
 const { validateBody } = require('../middleware/validateBody');
 const {
   createReviewSchema,
+  addCommentSchema,
   moderateCommentSchema,
   parseId,
 } = require('../validators/review.schemas');
@@ -24,6 +25,19 @@ function createReviewRouter({ reviewService, authenticate, requireRole, ROLES })
     const review = await reviewService.submitReview(req.user.id, req.body);
     res.status(201).json({ data: { review } });
   });
+
+  // Customer: add a comment later to their own rating-only review (#76). The rating stays as it
+  // is; the comment waits for product manager approval like any other comment.
+  router.patch(
+    '/:id/comment',
+    ...customerOnly,
+    validateBody(addCommentSchema),
+    async (req, res) => {
+      const reviewId = parseId(req.params.id, 'Review id');
+      const review = await reviewService.addComment(req.user.id, reviewId, req.body);
+      res.status(200).json({ data: { review } });
+    },
+  );
 
   // Product Manager: view pending comment queue
   router.get('/moderation/pending', ...productManagerOnly, async (req, res) => {
