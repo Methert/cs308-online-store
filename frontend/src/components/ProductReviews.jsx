@@ -56,20 +56,39 @@ export function ProductReviews({ productId }) {
 
   const ownPurchases = purchases.userId === user?.id;
   const eligible = ownPurchases ? eligiblePurchases(purchases.orders, productId, reviewed) : [];
-  const orderItemId = eligible.some(item => String(item.orderItemId) === selected) ? Number(selected) : eligible[0]?.orderItemId;
+  const currentPurchase = eligible.find(item => String(item.orderItemId) === selected) ?? eligible[0];
+  const orderItemId = currentPurchase?.orderItemId;
+  const commentOnly = Boolean(currentPurchase?.reviewId);
 
   async function submit(event) {
     event.preventDefault();
     if (submitting || !orderItemId) return;
+    if (commentOnly && !comment.trim()) {
+      setError('Please enter a comment.');
+      return;
+    }
     setSubmitting(true);
     setError('');
     setSuccess('');
     try {
-      await authorizedRequest('/reviews', {
-        method: 'POST', body: { orderItemId, rating: Number(rating), ...(comment.trim() ? { comment: comment.trim() } : {}) },
-      });
-      setReviewed(current => [...current, orderItemId]);
-      setSuccess(comment.trim() ? 'Your rating was submitted. Your comment will appear after manager approval.' : 'Your rating was submitted.');
+      if (commentOnly) {
+        await authorizedRequest(`/reviews/${currentPurchase.reviewId}/comment`, {
+          method: 'PATCH', body: { comment: comment.trim() },
+        });
+        setReviewed(current => [...current, orderItemId]);
+        setSuccess('Your comment was submitted and will appear after manager approval.');
+      } else {
+        await authorizedRequest('/reviews', {
+          method: 'POST', body: { orderItemId, rating: Number(rating), ...(comment.trim() ? { comment: comment.trim() } : {}) },
+        });
+        if (comment.trim()) {
+          setReviewed(current => [...current, orderItemId]);
+          setSuccess('Your rating was submitted. Your comment will appear after manager approval.');
+        } else {
+          setReloadPurchases(current => current + 1);
+          setSuccess('Your rating was submitted. You can still add a comment later.');
+        }
+      }
       setComment('');
       setReload(current => current + 1);
     } catch (failure) {
@@ -105,15 +124,17 @@ export function ProductReviews({ productId }) {
               {eligible.map(item => <option key={item.orderItemId} value={item.orderItemId}>Order #{item.orderId}, item #{item.orderItemId}</option>)}
             </select>
           </label>}
-          <label>Your rating
-            <select aria-label="Your rating" value={rating} onChange={event => setRating(event.target.value)}>
-              {[5, 4, 3, 2, 1].map(value => <option value={value} key={value}>{value} {value === 1 ? 'star' : 'stars'}</option>)}
-            </select>
-          </label>
-          <label htmlFor="review-comment">Comment (optional)</label>
+          {commentOnly
+            ? <p className="field-help">You rated this purchase {currentPurchase.rating} out of 5. Add a comment below.</p>
+            : <label>Your rating
+                <select aria-label="Your rating" value={rating} onChange={event => setRating(event.target.value)}>
+                  {[5, 4, 3, 2, 1].map(value => <option value={value} key={value}>{value} {value === 1 ? 'star' : 'stars'}</option>)}
+                </select>
+              </label>}
+          <label htmlFor="review-comment">{commentOnly ? 'Comment' : 'Comment (optional)'}</label>
           <textarea id="review-comment" rows="3" maxLength="1000" value={comment} onChange={event => setComment(event.target.value)} />
           <p className="field-help">Ratings count immediately. Comments need manager approval. Each delivered purchase can be reviewed once.</p>
-          <button className="add" type="submit">{submitting ? 'Submitting review...' : 'Submit review'}</button>
+          <button className="add" type="submit">{submitting ? (commentOnly ? 'Submitting comment...' : 'Submitting review...') : (commentOnly ? 'Submit comment' : 'Submit review')}</button>
         </fieldset>
       </form> : <p className="field-help">No unreviewed delivered purchases are available for this card.</p>)}
     </>}

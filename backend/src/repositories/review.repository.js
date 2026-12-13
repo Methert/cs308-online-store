@@ -59,6 +59,13 @@ function createReviewRepository(prisma) {
         data: { commentStatus, moderatedBy },
       });
     },
+
+    addComment(id, { comment, commentStatus }) {
+      return prisma.review.update({
+        where: { id },
+        data: { comment, commentStatus },
+      });
+    },
   };
 }
 

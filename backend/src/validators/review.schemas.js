@@ -11,6 +11,10 @@ const moderateCommentSchema = z.object({
   decision: z.enum(['approved', 'rejected']),
 });
 
+const addCommentSchema = z.object({
+  comment: z.string().trim().min(1).max(1000),
+});
+
 function parseId(raw, label = 'Id') {
   const id = Number(raw);
   if (!Number.isInteger(id) || id <= 0) {
@@ -22,5 +26,6 @@ function parseId(raw, label = 'Id') {
 module.exports = {
   createReviewSchema,
   moderateCommentSchema,
+  addCommentSchema,
   parseId,
 };

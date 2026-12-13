@@ -149,7 +149,7 @@ test('already-reviewed delivered items from the server do not show the review fo
       createdAt: '2026-12-01T10:00:00.000Z',
       deliveryAddress: 'Istanbul',
       totalPrice: '10.00',
-      items: [{ id: 501, productId: 166, quantity: 1, unitPrice: '10.00', product: { id: 166, name: 'Bulbasaur' }, review: { id: 77 } }],
+      items: [{ id: 501, productId: 166, quantity: 1, unitPrice: '10.00', product: { id: 166, name: 'Bulbasaur' }, review: { id: 77, rating: 5, comment: 'Great card' } }],
     }],
   }));
   renderShop();
@@ -169,4 +169,30 @@ test('signing out clears customer review state and shows the sign-in prompt', as
   await user.click(screen.getByRole('button', { name: 'Sign out' }));
   expect(await dialog.findByRole('link', { name: 'Sign in' })).toBeTruthy();
   expect(dialog.queryByRole('button', { name: 'Submit review' })).toBeNull();
+});
+
+test('rating-only delivered items allow adding a comment later via PATCH', async () => {
+  const user = userEvent.setup();
+  api.signIn();
+  api.overrides.set('GET /api/orders', success({
+    orders: [{
+      id: 90,
+      userId: 99,
+      status: 'delivered',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      deliveryAddress: 'Istanbul',
+      totalPrice: '10.00',
+      items: [{ id: 501, productId: 166, quantity: 1, unitPrice: '10.00', product: { id: 166, name: 'Bulbasaur' }, review: { id: 77, rating: 5, comment: null } }],
+    }],
+  }));
+  api.overrides.set('PATCH /api/reviews/77/comment', success({ review: { id: 77, rating: 5, comment: 'Arrived mint', commentStatus: 'pending' } }));
+  renderShop();
+  await readyBag(0);
+  const dialog = await openDetails(user);
+  expect(await dialog.findByText(/You rated this purchase 5 out of 5/)).toBeTruthy();
+  await user.type(dialog.getByLabelText('Comment'), 'Arrived mint');
+  await user.click(dialog.getByRole('button', { name: 'Submit comment' }));
+  expect(await dialog.findByText('Your comment was submitted and will appear after manager approval.')).toBeTruthy();
+  expect(api.calls.find(call => call.path === '/api/reviews/77/comment' && call.method === 'PATCH').body).toEqual({ comment: 'Arrived mint' });
+  expect(dialog.queryByRole('button', { name: 'Submit comment' })).toBeNull();
 });

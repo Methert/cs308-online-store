@@ -60,6 +60,14 @@ function createInMemoryReviewRepository({ orderItems = [], reviews = [] } = {}) 
       review.moderatedBy = moderatedBy;
       return review;
     },
+
+    async addComment(id, { comment, commentStatus }) {
+      const review = storedReviews.find((r) => r.id === id);
+      if (!review) return null;
+      review.comment = comment;
+      review.commentStatus = commentStatus;
+      return review;
+    },
   };
 }
 

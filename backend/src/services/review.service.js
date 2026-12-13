@@ -33,6 +33,23 @@ function createReviewService({ reviewRepository }) {
       });
     },
 
+    async addComment(reviewId, userId, { comment }) {
+      const review = await reviewRepository.findById(reviewId);
+      if (!review) {
+        throw new AppError(404, 'Review not found');
+      }
+      if (review.userId !== userId) {
+        throw new AppError(403, 'You can only comment on your own review');
+      }
+      if (review.comment !== null) {
+        throw new AppError(409, 'You have already commented on this purchased item');
+      }
+      return reviewRepository.addComment(reviewId, {
+        comment: comment.trim(),
+        commentStatus: 'pending',
+      });
+    },
+
     async getProductReviews(productId) {
       const allReviews = await reviewRepository.listByProduct(productId);
       const ratingCount = allReviews.length;

@@ -13,7 +13,8 @@ export function fromServerOrder(order) {
       return {
         id: item.id, productId: item.productId, name: item.product?.name ?? 'Card',
         price: Math.round(Number(item.unitPrice) * 100), quantity: item.quantity,
-        reviewed: Boolean(item.review),
+        review: item.review ? { id: item.review.id, rating: item.review.rating, comment: item.review.comment ?? null } : null,
+        reviewed: Boolean(item.review && item.review.comment !== null),
         shipmentId, shipmentStatus: shipment?.status ?? null,
         shipmentDistributor: distributorName(shipment?.distributor),
         productDistributor: distributorName(item.product?.distributor),
@@ -47,7 +48,7 @@ export function groupOrderItems(order, catalogById) {
 
 export function eligiblePurchases(orders, productId, excluded = []) {
   return orders.filter(order => order.status === 'delivered').flatMap(order =>
-    order.items.filter(item => item.productId === productId && !item.review && !item.reviewed && !excluded.includes(item.id))
-      .map(item => ({ orderItemId: item.id, orderId: order.id, date: order.createdAt })),
+    order.items.filter(item => item.productId === productId && !excluded.includes(item.id) && !item.reviewed && (!item.review || item.review.comment == null))
+      .map(item => ({ orderItemId: item.id, orderId: order.id, date: order.createdAt, reviewId: item.review?.id ?? null, rating: item.review?.rating ?? null })),
   );
 }
