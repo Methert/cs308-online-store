@@ -43,13 +43,16 @@ test('sign-in merges the guest bag with an existing account bag once', async () 
   expect(api.calls.filter(call => call.path === '/api/cart/merge')).toHaveLength(1);
 });
 
-test('registration uses the server user and combines the guest bag', async () => {
+test('registration creates the account without signing in and keeps the guest bag', async () => {
   api.guestCarts.set(guestId, [{ id: 170, quantity: 1 }]);
   const shop = await start();
   const fields = { ...login, name: 'Yavuz', taxId: '12345678901', homeAddress: 'Sample address' };
-  await shop.signUp(fields);
-  expect(shop.getSnapshot().user).toMatchObject({ id: 100, name: 'Yavuz' });
+  expect(await shop.signUp(fields)).toBe(true);
+  expect(shop.getSnapshot().user).toBeNull();
   expect(shop.getSnapshot().cart).toMatchObject([{ id: 170, quantity: 1 }]);
+  expect(api.calls.some(call => call.path === '/api/cart/merge')).toBe(false);
+  expect(sessionStorage.getItem(AUTH_KEY)).toBeNull();
+  expect(localStorage.getItem(GUEST_KEY)).toBe(guestId);
   expect(api.calls.find(call => call.path === '/api/auth/register').body).toEqual(fields);
   expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain(fields.password);
 });
