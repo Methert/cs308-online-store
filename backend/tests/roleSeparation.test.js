@@ -1,9 +1,11 @@
-// Role separation (requirements 10 and 17): every manager route is tried with every role.
+// Role separation (requirements 10 and 17): every route that belongs to some roles only is tried
+// with every role.
 //   - no token           -> 401
 //   - a role not allowed -> 403
 //   - an allowed role    -> gets past the role check (any answer except 401/403)
 //
-// When you add a new manager route, add it to MANAGER_ROUTES below.
+// When you add a new route for some roles only, add it to MANAGER_ROUTES below.
+const http = require('http');
 const request = require('supertest');
 const { createTestApp, TEST_SECRET } = require('./helpers/testApp');
 const { createTokenService } = require('../src/utils/tokenService');
@@ -11,6 +13,8 @@ const { ROLES, ALL_ROLES } = require('../src/constants/roles');
 
 const PM = ROLES.PRODUCT_MANAGER;
 const SM = ROLES.SALES_MANAGER;
+const AGENT = ROLES.SUPPORT_AGENT;
+const CUSTOMER = ROLES.CUSTOMER;
 
 // [method, url, roles that may use it]
 const MANAGER_ROUTES = [
@@ -31,14 +35,30 @@ const MANAGER_ROUTES = [
   // Review moderation (Can's routes, added to these tests in Sprint 6)
   ['get', '/api/reviews/moderation/pending', [PM]],
   ['patch', '/api/reviews/1/moderate', [PM]],
-  // Discounts and invoices (Sprint 6)
+  // Discounts and invoices (Sprint 6). Since Sprint 5 Review a customer may open an invoice too
+  // (only their own; another customer's answers 404, see invoices.customer.test.js).
   ['patch', '/api/products/1/discount', [SM]],
   ['get', '/api/invoices?from=2026-12-01&to=2026-12-31', [SM, PM]],
-  ['get', '/api/invoices/1', [SM, PM]],
-  ['get', '/api/invoices/1/pdf', [SM, PM]],
+  ['get', '/api/invoices/1', [SM, PM, CUSTOMER]],
+  ['get', '/api/invoices/1/pdf', [SM, PM, CUSTOMER]],
+  ['get', '/api/invoices/mine', [CUSTOMER]],
   // Shipments (Sprint 4 Review)
   ['get', '/api/shipments', [PM]],
   ['patch', '/api/shipments/1/status', [PM]],
+  // Returns and revenue (Kerem's routes, added to these tests in Sprint 5 Review)
+  ['get', '/api/returns', [SM]],
+  ['patch', '/api/returns/1', [SM]],
+  ['get', '/api/revenue?from=2026-12-01&to=2026-12-31', [SM]],
+  // Support agent queue (Can's routes, added in Sprint 5 Review). The live queue stream is
+  // tested separately below because it never ends.
+  ['get', '/api/support/agent/queue', [AGENT]],
+  ['patch', '/api/support/agent/conversations/1/claim', [AGENT]],
+  ['get', '/api/support/agent/conversations/1/context', [AGENT]],
+  // Customer-only routes: managers and agents get 403 here too.
+  ['get', '/api/wishlist', [CUSTOMER]],
+  ['post', '/api/wishlist', [CUSTOMER]],
+  ['delete', '/api/wishlist/1', [CUSTOMER]],
+  ['post', '/api/reviews', [CUSTOMER]],
 ];
 
 // Every (route, role) pair, so each one shows up as its own test line.
@@ -55,7 +75,7 @@ function send(app, method, url, auth) {
   return req.send({});
 }
 
-describe('manager routes need a login', () => {
+describe('role-only routes need a login', () => {
   test.each(MANAGER_ROUTES)('%s %s without a token gives 401', async (method, url) => {
     const { app } = createTestApp();
 
@@ -66,7 +86,7 @@ describe('manager routes need a login', () => {
   });
 });
 
-describe('manager routes check the role', () => {
+describe('role-only routes check the role', () => {
   test.each(CASES)('%s %s as %s (allowed: %s)', async (method, url, role, allowed) => {
     const { app, bearerFor } = createTestApp();
 
@@ -78,6 +98,55 @@ describe('manager routes check the role', () => {
       expect(res.status).toBe(403);
       expect(res.body).toEqual({ error: 'You do not have permission to perform this action' });
     }
+  });
+});
+
+// GET /api/support/agent/stream stays open (Server-Sent Events), so it is opened on a real port
+// and closed as soon as the first answer arrives.
+describe('the live queue stream is for support agents only', () => {
+  function openStream(app, auth) {
+    return new Promise((resolve, reject) => {
+      const server = app.listen(0, () => {
+        const req = http.get(
+          {
+            port: server.address().port,
+            path: '/api/support/agent/stream',
+            headers: auth ? { Authorization: auth } : {},
+          },
+          (res) => {
+            const answer = { status: res.statusCode, type: res.headers['content-type'] };
+            req.destroy();
+            server.close();
+            resolve(answer);
+          },
+        );
+        req.on('error', (err) => {
+          server.close();
+          reject(err);
+        });
+      });
+    });
+  }
+
+  test('without a token it gives 401', async () => {
+    const { app } = createTestApp();
+
+    expect((await openStream(app, null)).status).toBe(401);
+  });
+
+  test.each(ALL_ROLES.filter((role) => role !== AGENT))('a %s gets 403', async (role) => {
+    const { app, bearerFor } = createTestApp();
+
+    expect((await openStream(app, bearerFor(role))).status).toBe(403);
+  });
+
+  test('a support agent gets the event stream', async () => {
+    const { app, bearerFor } = createTestApp();
+
+    const answer = await openStream(app, bearerFor(AGENT));
+
+    expect(answer.status).toBe(200);
+    expect(answer.type).toContain('text/event-stream');
   });
 });
 
