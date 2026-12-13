@@ -11,3 +11,6 @@ coverage/
 
 # Invoice PDFs written by the order flow; they contain customer names and addresses
 public/invoices/
+
+# Files sent in the support chat (private customer files)
+storage/
