@@ -1,4 +1,6 @@
 // Every test builds its own clean app and an empty fake database (tests are independent).
+const os = require('os');
+const path = require('path');
 const bcrypt = require('bcryptjs');
 const { createApp } = require('../../src/app');
 const { createTokenService } = require('../../src/utils/tokenService');
@@ -9,6 +11,12 @@ const { createInMemoryDeliveryRepository } = require('./inMemoryDeliveryReposito
 const { createInMemorySupportRepository } = require('./inMemorySupportRepository');
 const { createInMemoryWishlistRepository } = require('./inMemoryWishlistRepository');
 const { createInMemoryInvoiceRepository } = require('./inMemoryInvoiceRepository');
+const {
+  createInMemorySupportAttachmentRepository,
+} = require('./inMemorySupportAttachmentRepository');
+
+// Chat files written by the tests go to the system's temp folder, never into the project.
+const TEST_ATTACHMENT_DIR = path.join(os.tmpdir(), 'cs308-test-support-attachments');
 
 const TEST_SECRET = 'test-secret-that-is-definitely-longer-than-32-chars';
 
@@ -28,7 +36,13 @@ function buildTestConfig(overrides = {}) {
 
 const silentLogger = { error() {}, warn() {}, info() {}, log() {} };
 
-function createTestApp({ config: configOverrides, checkDatabase, logger, invoiceDir } = {}) {
+function createTestApp({
+  config: configOverrides,
+  checkDatabase,
+  logger,
+  invoiceDir,
+  attachmentDir = TEST_ATTACHMENT_DIR,
+} = {}) {
   const config = buildTestConfig(configOverrides);
   const userRepository = createInMemoryUserRepository();
   // Fake products and categories (tests/helpers/inMemoryCatalogRepositories.js).
@@ -37,6 +51,8 @@ function createTestApp({ config: configOverrides, checkDatabase, logger, invoice
   // Fake orders for the delivery list and status update (inMemoryDeliveryRepository.js).
   const deliveries = createInMemoryDeliveryRepository();
   const supportRepository = createInMemorySupportRepository();
+  // Fake chat files (Sprint 5 Review); the files themselves go to attachmentDir.
+  const supportAttachments = createInMemorySupportAttachmentRepository({ supportRepository });
   // Fake wish lists and invoices (Sprint 6).
   const wishlist = createInMemoryWishlistRepository({ catalog });
   const invoices = createInMemoryInvoiceRepository();
@@ -57,10 +73,12 @@ function createTestApp({ config: configOverrides, checkDatabase, logger, invoice
     reviewRepository,
     deliveryRepository: deliveries,
     supportRepository,
+    supportAttachmentRepository: supportAttachments,
     wishlistRepository: wishlist,
     invoiceRepository: invoices,
     discountNotifier,
     invoiceDir,
+    attachmentDir,
     checkDatabase: checkDatabase ?? (async () => {}),
     logger: logger ?? silentLogger,
   });
@@ -76,6 +94,8 @@ function createTestApp({ config: configOverrides, checkDatabase, logger, invoice
     reviewRepository,
     deliveries,
     supportRepository,
+    supportAttachments,
+    attachmentDir,
     wishlist,
     invoices,
     notifiedMails,
