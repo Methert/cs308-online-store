@@ -329,3 +329,84 @@ Authorization: Bearer {{salesLogin.response.body.data.token}}
 ### The invoice PDF (add ?download=1 to save it)
 GET {{base}}/invoices/1/pdf
 Authorization: Bearer {{salesLogin.response.body.data.token}}
+
+### ---------------------------------------------------------------------------
+### Sprint 5 Review: customer invoices, chat files, returns
+### ---------------------------------------------------------------------------
+
+### My invoices (customer; uses customerLogin above)
+GET {{base}}/invoices/mine
+Authorization: Bearer {{customerLogin.response.body.data.token}}
+
+### One of my invoices (another customer's invoice gives 404)
+GET {{base}}/invoices/1
+Authorization: Bearer {{customerLogin.response.body.data.token}}
+
+### Save the PDF of my invoice
+GET {{base}}/invoices/1/pdf?download=1
+Authorization: Bearer {{customerLogin.response.body.data.token}}
+
+### Start a support chat as a guest (keep the guestToken from the answer)
+# @name guestChat
+POST {{base}}/support/conversations
+Content-Type: application/json
+
+{
+  "guestName": "Misty",
+  "message": "My card arrived bent"
+}
+
+### Send a picture in the chat (multipart form: "file" and an optional "message")
+# @name chatFile
+POST {{base}}/support/conversations/{{guestChat.response.body.data.conversation.id}}/attachments
+x-guest-token: {{guestChat.response.body.data.guestToken}}
+Content-Type: multipart/form-data; boundary=----PekoBoundary
+
+------PekoBoundary
+Content-Disposition: form-data; name="message"
+
+This is the bent corner
+------PekoBoundary
+Content-Disposition: form-data; name="file"; filename="bent-card.webp"
+Content-Type: image/webp
+
+< ./public/images/cards/base1/2.webp
+------PekoBoundary--
+
+### Open the file (needs the same guest token or login)
+GET {{base}}{{chatFile.response.body.data.message.attachments[0].url}}
+x-guest-token: {{guestChat.response.body.data.guestToken}}
+
+### A file that is not PDF, image or video: returns 415
+POST {{base}}/support/conversations/{{guestChat.response.body.data.conversation.id}}/attachments
+x-guest-token: {{guestChat.response.body.data.guestToken}}
+Content-Type: multipart/form-data; boundary=----PekoBoundary
+
+------PekoBoundary
+Content-Disposition: form-data; name="file"; filename="notes.png"
+Content-Type: image/png
+
+< ./package.json
+------PekoBoundary--
+
+### Return my delivered cards (customer). The refund is the price I paid, even if the discount changed later.
+POST {{base}}/orders/1/return
+Authorization: Bearer {{customerLogin.response.body.data.token}}
+Content-Type: application/json
+
+{
+  "reason": "Wrong card"
+}
+
+### Return requests (sales manager)
+GET {{base}}/returns
+Authorization: Bearer {{salesLogin.response.body.data.token}}
+
+### Approve return request 1: the cards go back in stock once (approving again gives 409)
+PATCH {{base}}/returns/1
+Authorization: Bearer {{salesLogin.response.body.data.token}}
+Content-Type: application/json
+
+{
+  "action": "approve"
+}

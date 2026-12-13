@@ -116,7 +116,7 @@ The schema is in [prisma/schema.prisma](prisma/schema.prisma) and is owned by Ah
 
 - `support_conversations`: one chat with a signed-in customer (`customer_id`, so the agent can see their orders) or a guest (`guest_token` kept by the browser, optional `guest_name`). `status` is `waiting` (in the queue, no agent), `active` (claimed: `agent_id`, `claimed_at`) or `closed` (`closed_at`). The queue is the waiting chats, oldest first (indexed). The API should keep one open chat per customer or guest token.
 - `support_messages`: `sender_type` is `customer` or `agent`; `sender_id` is empty for a guest. `body` may be empty when the message only carries a file.
-- `support_attachments`: file name, type, size and storage path. Only PDF, JPEG/PNG/GIF/WebP images and MP4/WebM/QuickTime videos, up to 25 MB. Store the files outside git, like the invoice PDFs.
+- `support_attachments`: file name, type, size and storage path. Only PDF, JPEG/PNG/GIF/WebP images and MP4/WebM/QuickTime videos, up to 25 MB. The files themselves are in `backend/storage/support-attachments/` (not in git, not public); see [Support chat attachments API](#support-chat-attachments-api).
 - Deleting a chat deletes its messages and files; deleting a customer deletes their chats.
 
 ### Concurrency check
@@ -168,7 +168,8 @@ backend/
 │  ├─ services/       business rules (no HTTP code, easy to test)
 │  ├─ repositories/   database queries
 │  ├─ validators/     request rules (zod)
-│  └─ utils/          AppError, tokenService
+│  └─ utils/          AppError, tokenService, fileType
+├─ storage/           files sent in the support chat (created on first upload, not in git)
 ├─ tests/             Jest + Supertest
 └─ api-examples.http  requests you can run from VS Code (REST Client extension)
 ```
@@ -498,6 +499,12 @@ The update runs with the order row locked, so a status change and a customer's c
 
 A card can be **reviewed** (`POST /api/reviews`) and **returned** (`POST /api/orders/:id/return`) once its own shipment is delivered, even while another distributor's shipment of the same order is still on the way. A return without `items` asks for every delivered card; naming a card that has not arrived gives `409 Order item N has not been delivered yet`. Cards with no shipment use the order's status.
 
+### Refunds use the price actually paid
+
+Requirement 16. The refund of a return request is `order_items.unit_price × quantity`: the price after the discount **at the time of the order**, stored at checkout. Changing the price or the discount later does not change any refund. Example: bought 2 cards at 100 with 20% off (paid 80 each); today the card is 120 with 50% off; the refund is still 2 × 80 = 160.
+
+When the sales manager approves a return (`PATCH /api/returns/:id` with `{ "action": "approve" }`), the cards go back in stock **once**: the status change only happens while the request is still `requested`, inside the same transaction as the stock update. A second approval, or two approvals at the same moment, gives `409` and adds nothing. A rejected request never adds stock. Tested in `tests/refunds.test.js`.
+
 ## Wish list API (customer)
 
 Requirement 14. Only customers have a wish list; staff get `403`.
@@ -556,15 +563,18 @@ Requirement 11. `PATCH /api/products/:id/discount` with `{ "discountPercent": 20
 - Emails use the same settings as the invoice email: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`. Without `SMTP_HOST` nothing is sent. One failed email does not stop the others or the discount.
 - A removed product gives `409`; an unknown one `404`. The product manager cannot set discounts.
 
-## Invoice list API (sales and product managers)
+## Invoice API (managers and customers)
 
-Requirements 11 and 12: view, print or save the invoices of a date range.
+Requirements 11 and 12: managers view, print or save the invoices of a date range. Customers see the invoices of their own orders.
 
-| Method and URL                                    | What                                                |
-| ------------------------------------------------- | --------------------------------------------------- |
-| `GET /api/invoices?from=2026-12-01&to=2026-12-31` | Invoices of the range, newest first, with a summary |
-| `GET /api/invoices/:id`                           | One invoice with its cards                          |
-| `GET /api/invoices/:id/pdf`                       | The PDF to open and print; `?download=1` to save it |
+| Method and URL                                    | Who                       | What                                                |
+| ------------------------------------------------- | ------------------------- | --------------------------------------------------- |
+| `GET /api/invoices?from=2026-12-01&to=2026-12-31` | sales and product manager | Invoices of the range, newest first, with a summary |
+| `GET /api/invoices/mine`                          | customer                  | My invoices, newest first                           |
+| `GET /api/invoices/:id`                           | managers, customer (own)  | One invoice with its cards                          |
+| `GET /api/invoices/:id/pdf`                       | managers, customer (own)  | The PDF to open and print; `?download=1` to save it |
+
+A customer asking for another customer's invoice gets `404 Invoice not found`, the same as for an invoice that does not exist. Support agents get `403` everywhere here.
 
 `from` and `to` are required, in `YYYY-MM-DD` form, and **both days are included** (UTC). `page` and `limit` (1–100, default 20) work as everywhere else.
 
@@ -597,6 +607,104 @@ Requirements 11 and 12: view, print or save the invoices of a date range.
 ```
 
 `summary` covers the whole range, not only the current page. The PDF needs the `Authorization` header, so the frontend downloads it with `fetch` and opens the blob. `pdfUrl` is `null` while the PDF is still being made; a missing file gives `404`.
+
+### Customer: my invoices
+
+`GET /api/invoices/mine` gives the same invoice fields as the managers' list, without paging (a customer has few invoices). Use `pdfUrl` to print or save one, for example on the "My orders" page next to each order (`orderId`).
+
+```json
+{
+  "data": {
+    "invoices": [
+      {
+        "id": 37,
+        "invoiceNumber": "INV-20261203-000087",
+        "orderId": 87,
+        "orderStatus": "delivered",
+        "customer": {
+          "id": 1,
+          "name": "Demo Customer",
+          "email": "customer@pokeshop.test",
+          "taxId": "12345678901"
+        },
+        "totalPrice": 36,
+        "emailed": true,
+        "emailedAt": "2026-12-03T09:12:05.000Z",
+        "createdAt": "2026-12-03T09:12:00.000Z",
+        "pdfUrl": "/api/invoices/37/pdf"
+      }
+    ]
+  }
+}
+```
+
+## Support chat attachments API
+
+Requirement 13: customers, guests and the support agent can send a PDF, an image or a video in the chat. The text chat itself (`/api/support/conversations...`, agent queue) is described in Can's routes; these two endpoints add files to it.
+
+| Method and URL                                    | What                                                        |
+| ------------------------------------------------- | ----------------------------------------------------------- |
+| `POST /api/support/conversations/:id/attachments` | Send one file as a new chat message (`multipart/form-data`) |
+| `GET /api/support/attachments/:id`                | Open the file; `?download=1` saves it under its own name    |
+
+**Who may use them:** the same people as for the text messages of that chat: its signed-in customer (`Authorization: Bearer ...`), the guest with the chat's token (`x-guest-token` header, or `?guestToken=` for the download link) and support agents. When an agent has claimed the chat, other agents get `403`. Anyone else gets `403`, and a closed chat gives `409`. This is checked **before** the file is read.
+
+**Form fields:** `file` (required, exactly one) and `message` (optional text shown with the file, at most 2000 characters).
+
+```js
+// Frontend example
+const form = new FormData();
+form.append('file', fileInput.files[0]);
+form.append('message', 'This is the bent corner');
+await fetch(`${API_URL}/api/support/conversations/${id}/attachments`, {
+  method: 'POST',
+  headers: token ? { Authorization: `Bearer ${token}` } : { 'x-guest-token': guestToken },
+  body: form, // do not set Content-Type yourself; the browser adds the boundary
+});
+```
+
+Answer `201`, the new message (it also goes out live on the chat's event stream as a `message` event):
+
+```json
+{
+  "data": {
+    "message": {
+      "id": 12,
+      "conversationId": 3,
+      "senderType": "customer",
+      "senderId": null,
+      "body": "This is the bent corner",
+      "createdAt": "2026-12-13T10:00:00.000Z",
+      "attachments": [
+        {
+          "id": 4,
+          "fileName": "corner.png",
+          "mimeType": "image/png",
+          "sizeBytes": 48211,
+          "url": "/api/support/attachments/4",
+          "createdAt": "2026-12-13T10:00:00.000Z"
+        }
+      ]
+    }
+  }
+}
+```
+
+The chat history (`GET /api/support/conversations/:id`) lists the same files under each message's `attachments`; open one with `/api/support/attachments/{id}`. That request needs the same token, so the frontend loads it with `fetch` and shows the blob (like the invoice PDF).
+
+**Checks on the server:**
+
+| Problem                                                         | Answer                                                                       |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Not PDF, JPEG, PNG, GIF, WebP, MP4, WebM or MOV                 | `415 Only PDF, JPEG/PNG/GIF/WebP images and MP4/WebM/MOV videos can be sent` |
+| Larger than 25 MB                                               | `413 The file is too large; the limit is 25 MB`                              |
+| No file, an empty file, two files, or not `multipart/form-data` | `400`                                                                        |
+| Not your chat                                                   | `403`                                                                        |
+| Chat closed                                                     | `409`                                                                        |
+
+- The type is read from the file's **first bytes**, not from its name or the browser's `Content-Type`: a program renamed to `photo.png` is refused, and a JPEG called `scan.pdf` is stored as `image/jpeg`.
+- A refused file is never written to disk. An accepted one is saved under a random name in `backend/storage/support-attachments/` (outside `public/`, so it cannot be opened without these checks). The original name is only shown to people, cleaned of folders and special characters.
+- Downloads are sent with `Cache-Control: private, no-store`.
 
 ## Adding a module (cart, products, reviews, ...)
 
@@ -632,22 +740,25 @@ Available helpers: `authenticate` (login required, sets `req.user`), `optionalAu
 
 ## Security notes (requirements 17 and 18)
 
-| Measure                                                                                      | Where                                |
-| -------------------------------------------------------------------------------------------- | ------------------------------------ |
-| Passwords are hashed with bcrypt; the hash is never returned                                 | `services/auth.service.js`           |
-| Nobody can register as staff: the role in the request is ignored                             | `validators/auth.schemas.js`         |
-| Unknown email and wrong password look the same (no account enumeration)                      | `auth.service.js` → `login`          |
-| 20 login/register attempts per IP per 15 minutes                                             | `routes/auth.routes.js`              |
-| Tokens accept only `HS256`; tampered roles are rejected; the token holds only id and role    | `utils/tokenService.js`              |
-| Roles are checked on the server for every protected route                                    | `middleware/requireRole.js`          |
-| Parallel registrations with the same email: the database `UNIQUE` index stops the rest (409) | `repositories/user.repository.js`    |
-| Internal error details are never sent to the client                                          | `middleware/errorHandler.js`         |
-| Only product managers change products, stock and categories; customers never see the cost    | `routes/products.routes.js`          |
-| Stock changes are atomic and cannot go below 0, even with parallel requests                  | `repositories/product.repository.js` |
-| Invalid or too large ids give 400 before reaching the database                               | `validators/common.js`               |
-| Every manager route is tested with every role (401 / 403 / allowed)                          | `tests/roleSeparation.test.js`       |
-| Order status only moves forward; a status change and a cancel cannot both win                | `services/delivery.service.js`       |
-| Security headers (helmet) and CORS limited to our frontend                                   | `app.js`                             |
-| The server refuses to start with a missing or weak setting (`JWT_SECRET` < 32 chars)         | `config/env.js`                      |
+| Measure                                                                                              | Where                                   |
+| ---------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| Passwords are hashed with bcrypt; the hash is never returned                                         | `services/auth.service.js`              |
+| Nobody can register as staff: the role in the request is ignored                                     | `validators/auth.schemas.js`            |
+| Unknown email and wrong password look the same (no account enumeration)                              | `auth.service.js` → `login`             |
+| 20 login/register attempts per IP per 15 minutes                                                     | `routes/auth.routes.js`                 |
+| Tokens accept only `HS256`; tampered roles are rejected; the token holds only id and role            | `utils/tokenService.js`                 |
+| Roles are checked on the server for every protected route                                            | `middleware/requireRole.js`             |
+| Parallel registrations with the same email: the database `UNIQUE` index stops the rest (409)         | `repositories/user.repository.js`       |
+| Internal error details are never sent to the client                                                  | `middleware/errorHandler.js`            |
+| Only product managers change products, stock and categories; customers never see the cost            | `routes/products.routes.js`             |
+| Stock changes are atomic and cannot go below 0, even with parallel requests                          | `repositories/product.repository.js`    |
+| Invalid or too large ids give 400 before reaching the database                                       | `validators/common.js`                  |
+| Every manager, support agent and customer-only route is tested with every role (401 / 403 / allowed) | `tests/roleSeparation.test.js`          |
+| A customer only sees their own invoices (another customer's gives 404)                               | `services/invoiceList.service.js`       |
+| Chat files: type checked from the file's bytes, 25 MB limit, stored outside `public/`                | `services/supportAttachment.service.js` |
+| A return is approved once; the stock comes back once (409 for a second approval)                     | `routes/returns.routes.js`              |
+| Order status only moves forward; a status change and a cancel cannot both win                        | `services/delivery.service.js`          |
+| Security headers (helmet) and CORS limited to our frontend                                           | `app.js`                                |
+| The server refuses to start with a missing or weak setting (`JWT_SECRET` < 32 chars)                 | `config/env.js`                         |
 
 Credit card data, invoices and other sensitive data are handled in later sprints.
