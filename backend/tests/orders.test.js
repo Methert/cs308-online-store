@@ -386,6 +386,23 @@ describe('GET /api/orders', () => {
   });
 });
 
+describe('GET /api/orders shipments', () => {
+  test("each card comes with its shipment's status and distributor", async () => {
+    const fake = buildFakePrisma();
+    fake.order.findMany.mockResolvedValue([PLACED_ORDER]);
+    const { app, tokenService } = createTestAppWithPrisma(fake);
+    const token = tokenService.sign({ id: 1, role: 'customer' });
+
+    const res = await request(app).get('/api/orders').set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    const { include } = fake.order.findMany.mock.calls[0][0];
+    expect(include.items.include.shipment).toEqual({
+      select: { id: true, status: true, distributor: { select: { name: true } } },
+    });
+  });
+});
+
 // ---------- GET /api/orders/:id ----------------------------------------------
 
 describe('GET /api/orders/:id', () => {

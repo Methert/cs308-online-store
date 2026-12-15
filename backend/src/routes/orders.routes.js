@@ -41,6 +41,8 @@ const ORDER_INCLUDE = {
     include: {
       product: { select: { id: true, name: true, imageUrl: true } },
       review: { select: { id: true, rating: true, commentStatus: true } },
+      // Each card's own shipment, so My orders shows every seller's status (requirement 3).
+      shipment: { select: { id: true, status: true, distributor: { select: { name: true } } } },
     },
   },
 };
