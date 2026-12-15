@@ -5,12 +5,17 @@
 // supportService.getConversation (the conversation's customer, the guest with the right token,
 // or a support agent). The file itself is kept on the server's disk (ATTACHMENT_DIR), outside
 // public/, so nobody can open it without passing these checks.
+//
+// Customers send receipts, invoices and photos here, so the file on disk is encrypted like the
+// invoice PDFs (requirement 17, utils/dataCrypto.js, key DATA_ENCRYPTION_KEY). Files saved before
+// encryption, or without a key in local development, are plain and are still read as they are.
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { AppError } = require('../utils/AppError');
 const { ROLES } = require('../constants/roles');
 const { detectFileType } = require('../utils/fileType');
+const { getDataCrypto } = require('../utils/dataCrypto');
 
 // 25 MB, the same limit as the database rule support_attachments_size_bytes_check.
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
@@ -35,12 +40,14 @@ function toMessageView(message) {
 
 // "../../secret.txt" -> "secret.txt"; control characters and quotes are removed so the name is
 // safe to show and to put in a download header. Both / and \ count as folder separators, so a
-// Windows path is cut the same way on every server.
+// Windows path is cut the same way on every server. The removed characters include every
+// character the database rule support_attachments_file_name_check refuses ([:cntrl:], also
+// U+0080-U+009F and the line/paragraph separators), so a strange name never becomes a 500.
 function cleanFileName(originalName, extension) {
   const name = String(originalName ?? '')
     .split(/[\\/]/)
     .pop()
-    .replace(/[\u0000-\u001f\u007f"\\/<>:|?*]/g, '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029"\\/<>:|?*]/g, '')
     .trim()
     .slice(0, 200);
   return name || `attachment${extension}`;
@@ -51,6 +58,7 @@ function createSupportAttachmentService({
   supportAttachmentRepository,
   supportHub,
   attachmentDir = ATTACHMENT_DIR,
+  dataCrypto = getDataCrypto(),
 }) {
   // Throws 404 / 403 / 409 when this user may not send a file in this conversation.
   // Called before the upload is read (so a stranger cannot make the server read 25 MB) and again
@@ -94,7 +102,7 @@ function createSupportAttachmentService({
     const storedName = `${crypto.randomUUID()}${type.extension}`;
     const filePath = path.join(attachmentDir, storedName);
     await fs.promises.mkdir(attachmentDir, { recursive: true });
-    await fs.promises.writeFile(filePath, file.buffer, { flag: 'wx' });
+    await fs.promises.writeFile(filePath, dataCrypto.encryptFile(file.buffer), { flag: 'wx' });
 
     let message;
     try {
@@ -123,7 +131,8 @@ function createSupportAttachmentService({
     return view;
   }
 
-  // The file of one attachment, for the people of its conversation only.
+  // The file of one attachment, for the people of its conversation only. content is always the
+  // plain file, whether it is stored encrypted or not.
   async function getAttachmentFile({ attachmentId, user, guestToken }) {
     const attachment = await supportAttachmentRepository.findAttachment(attachmentId);
     if (!attachment) {
@@ -137,10 +146,23 @@ function createSupportAttachmentService({
 
     // Only the file name from the database is used, so the path cannot leave attachmentDir.
     const filePath = path.join(attachmentDir, path.basename(attachment.storagePath));
-    if (!fs.existsSync(filePath)) {
-      throw new AppError(404, 'The file of this attachment was not found on the server');
+    let stored;
+    try {
+      stored = await fs.promises.readFile(filePath);
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        throw new AppError(404, 'The file of this attachment was not found on the server');
+      }
+      throw err;
     }
-    return { filePath, fileName: attachment.fileName, mimeType: attachment.mimeType };
+    let content;
+    try {
+      content = dataCrypto.decryptFile(stored);
+    } catch {
+      // Encrypted with another key, or no key set: never send a broken file.
+      throw new AppError(500, 'The file of this attachment could not be opened');
+    }
+    return { content, fileName: attachment.fileName, mimeType: attachment.mimeType };
   }
 
   return { checkCanSend, sendAttachment, getAttachmentFile };

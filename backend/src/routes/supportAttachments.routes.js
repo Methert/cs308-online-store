@@ -56,6 +56,26 @@ function readUploadedFile(req, res, next) {
   });
 }
 
+// The file is decrypted in memory, so express's sendFile cannot be used. Browsers ask a video
+// in parts ("Range: bytes=1000-") to start playing and to jump ahead (Safari needs it to play at
+// all), so one asked part is answered with 206; anything else gets the whole file.
+function sendWithRanges(req, res, content) {
+  res.set('Accept-Ranges', 'bytes');
+  const ranges = req.range(content.length, { combine: true });
+  if (ranges === -1) {
+    // The part asked for starts after the end of the file.
+    res.status(416).set('Content-Range', `bytes */${content.length}`).end();
+    return;
+  }
+  if (Array.isArray(ranges) && ranges.type === 'bytes' && ranges.length === 1) {
+    const { start, end } = ranges[0];
+    res.status(206).set('Content-Range', `bytes ${start}-${end}/${content.length}`);
+    res.send(content.subarray(start, end + 1));
+    return;
+  }
+  res.send(content);
+}
+
 function createSupportAttachmentRouter({ supportAttachmentService, optionalAuthenticate }) {
   const router = express.Router();
 
@@ -104,7 +124,7 @@ function createSupportAttachmentRouter({ supportAttachmentService, optionalAuthe
 
   router.get('/attachments/:id', optionalAuthenticate, async (req, res) => {
     const attachmentId = parseId(req.params.id, 'Attachment id');
-    const { filePath, fileName, mimeType } = await supportAttachmentService.getAttachmentFile({
+    const { content, fileName, mimeType } = await supportAttachmentService.getAttachmentFile({
       attachmentId,
       user: req.user ?? null,
       guestToken: readGuestToken(req),
@@ -112,12 +132,12 @@ function createSupportAttachmentRouter({ supportAttachmentService, optionalAuthe
     // Private chat files: browsers and proxies must not keep a copy.
     res.set('Cache-Control', 'private, no-store');
     if (req.query.download === '1') {
-      res.download(filePath, fileName);
-      return;
+      res.attachment(fileName); // Content-Disposition with the name, UTF-8 safe
+    } else {
+      res.set('Content-Disposition', 'inline');
     }
     res.type(mimeType);
-    res.set('Content-Disposition', 'inline');
-    res.sendFile(filePath);
+    sendWithRanges(req, res, content);
   });
 
   return router;

@@ -59,7 +59,12 @@ describe('cleanFileName keeps a safe name to show', () => {
     ['C:\\Users\\ash\\card.png', '.png', 'card.png'],
     ['bad"name<>.png', '.png', 'badname.png'],
     ['line\r\nbreak.pdf', '.pdf', 'linebreak.pdf'],
+    // Characters the database rule refuses as control characters ([:cntrl:]).
+    ['c1\u0085\u009bcontrol.pdf', '.pdf', 'c1control.pdf'],
+    ['line\u2028para\u2029sep.png', '.png', 'lineparasep.png'],
+    ['\u0080\u009f', '.gif', 'attachment.gif'],
     ['sipariş fişi.pdf', '.pdf', 'sipariş fişi.pdf'],
+    ['Ünlü Çağrı ĞÜŞİÖÇ.png', '.png', 'Ünlü Çağrı ĞÜŞİÖÇ.png'],
     ['', '.jpg', 'attachment.jpg'],
     [undefined, '.mp4', 'attachment.mp4'],
   ])('%j -> %j', (name, extension, expected) => {
