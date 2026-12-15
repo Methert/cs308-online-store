@@ -39,7 +39,9 @@ function createUserRepository(prisma) {
     // email at the same moment.
     async update(id, data) {
       try {
-        return decryptUser(await prisma.user.update({ where: { id }, data: encryptUserData(data) }));
+        return decryptUser(
+          await prisma.user.update({ where: { id }, data: encryptUserData(data) }),
+        );
       } catch (err) {
         if (err && err.code === UNIQUE_CONSTRAINT_FAILED) {
           throw new AppError(409, 'Email is already registered');

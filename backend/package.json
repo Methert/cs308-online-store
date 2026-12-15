@@ -18,7 +18,8 @@
     "db:encrypt": "node scripts/encrypt-existing-data.js",
     "postinstall": "prisma generate",
     "test:db": "node --test tests/db/*.test.mjs",
-    "test:concurrency": "node scripts/concurrency-check.js"
+    "test:concurrency": "node scripts/concurrency-check.js",
+    "test:load": "node scripts/load-check.js"
   },
   "type": "commonjs",
   "private": true,

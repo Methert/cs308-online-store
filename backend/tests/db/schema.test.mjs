@@ -341,9 +341,10 @@ test('a return request starts open and records its refund amount', async () => {
     `INSERT INTO return_requests (order_item_id, user_id, quantity, reason, refund_amount) VALUES (1, 1, 1, 'Wrong condition', 129.00)`,
   );
   const { rows } = await db.query(`SELECT status, reviewed_at, refund_amount FROM return_requests`);
-  assert.deepEqual(rows.map((row) => ({ ...row, refund_amount: Number(row.refund_amount) })), [
-    { status: 'requested', reviewed_at: null, refund_amount: 129 },
-  ]);
+  assert.deepEqual(
+    rows.map((row) => ({ ...row, refund_amount: Number(row.refund_amount) })),
+    [{ status: 'requested', reviewed_at: null, refund_amount: 129 }],
+  );
 });
 
 test('a return request needs at least one card', async () => {
@@ -420,8 +421,14 @@ test('a card has no discount unless one is set', async () => {
 
 test('a discount is between 0 and 90 percent', async () => {
   await db.exec(`UPDATE products SET discount_percent = 90 WHERE id = 1`);
-  await assertRejected(`UPDATE products SET discount_percent = 91 WHERE id = 1`, 'products_discount_percent_check');
-  await assertRejected(`UPDATE products SET discount_percent = -5 WHERE id = 1`, 'products_discount_percent_check');
+  await assertRejected(
+    `UPDATE products SET discount_percent = 91 WHERE id = 1`,
+    'products_discount_percent_check',
+  );
+  await assertRejected(
+    `UPDATE products SET discount_percent = -5 WHERE id = 1`,
+    'products_discount_percent_check',
+  );
 });
 
 // Requirement 13: support chat
@@ -477,7 +484,9 @@ test('a closed chat records when it was closed', async () => {
     `UPDATE support_conversations SET status = 'closed' WHERE id = 1`,
     'support_conversations_closed_check',
   );
-  await db.exec(`UPDATE support_conversations SET status = 'closed', closed_at = now() WHERE id = 1`);
+  await db.exec(
+    `UPDATE support_conversations SET status = 'closed', closed_at = now() WHERE id = 1`,
+  );
 });
 
 test('a chat message cannot be blank text', async () => {
@@ -521,14 +530,23 @@ test('an attachment row can only point to a file name the server generated', asy
 
   // A folder, a way out of the attachment folder or a name the customer chose
   for (const storagePath of ['../../.env', `chat/${uuid}.pdf`, 'receipt.pdf', `${uuid}.exe`]) {
-    await assertRejected(insert('receipt.pdf', 'application/pdf', storagePath), 'support_attachments_storage_path_check');
+    await assertRejected(
+      insert('receipt.pdf', 'application/pdf', storagePath),
+      'support_attachments_storage_path_check',
+    );
   }
   // The extension must match the stored type
-  await assertRejected(insert('card.png', 'image/png', `${uuid}.pdf`), 'support_attachments_storage_type_check');
+  await assertRejected(
+    insert('card.png', 'image/png', `${uuid}.pdf`),
+    'support_attachments_storage_type_check',
+  );
 
   await db.exec(insert('receipt.pdf', 'application/pdf', `${uuid}.pdf`));
   // Two rows never share one file
-  await assertRejected(insert('copy.pdf', 'application/pdf', `${uuid}.pdf`), 'support_attachments_storage_path_key');
+  await assertRejected(
+    insert('copy.pdf', 'application/pdf', `${uuid}.pdf`),
+    'support_attachments_storage_path_key',
+  );
 });
 
 test('an attachment name is 1-255 characters with no folders or control characters', async () => {
@@ -542,7 +560,15 @@ test('an attachment name is 1-255 characters with no folders or control characte
     const storagePath = `00000000-0000-4000-8000-${String(n).padStart(12, '0')}.png`;
     return `INSERT INTO support_attachments (message_id, file_name, mime_type, size_bytes, storage_path) VALUES (1, ${fileName}, 'image/png', 10, '${storagePath}')`;
   };
-  for (const bad of ["''", "'   '", "'../secret.png'", "'a\\b.png'", "E'a\\nb.png'", `'${'a'.repeat(256)}'`, `'say "hi".png'`]) {
+  for (const bad of [
+    "''",
+    "'   '",
+    "'../secret.png'",
+    "'a\\b.png'",
+    "E'a\\nb.png'",
+    `'${'a'.repeat(256)}'`,
+    `'say "hi".png'`,
+  ]) {
     await assertRejected(insert(bad), 'support_attachments_file_name_check');
   }
   await db.exec(insert("'Charizard holo (front).png'"));

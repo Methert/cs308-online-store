@@ -359,8 +359,9 @@ describe('DATA_ENCRYPTION_KEY setting', () => {
   test('is optional in development and required in production', () => {
     expect(loadConfig({ ...base }).dataEncryption).toBe(false);
     expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(/DATA_ENCRYPTION_KEY/);
-    expect(loadConfig({ ...base, NODE_ENV: 'production', DATA_ENCRYPTION_KEY: KEY }))
-      .toMatchObject({ dataEncryption: true });
+    expect(loadConfig({ ...base, NODE_ENV: 'production', DATA_ENCRYPTION_KEY: KEY })).toMatchObject(
+      { dataEncryption: true },
+    );
   });
 
   test('a key of the wrong length stops the server at startup', () => {
