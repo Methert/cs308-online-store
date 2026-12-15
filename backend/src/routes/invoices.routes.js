@@ -42,12 +42,13 @@ function createInvoiceRouter({ invoiceListService, authenticate, requireRole, RO
   });
 
   router.get('/:id/pdf', managersOrCustomer, async (req, res) => {
-    const { filePath, fileName } = await invoiceListService.getPdfFile(invoiceId(req), viewer(req));
+    const { fileName, content } = await invoiceListService.getPdfFile(invoiceId(req), viewer(req));
     // "inline" opens it in the browser (to print); "attachment" saves it as a file.
     const disposition = req.query.download === '1' ? 'attachment' : 'inline';
     res.set('Content-Disposition', `${disposition}; filename="${fileName}"`);
     res.type('application/pdf');
-    res.sendFile(filePath);
+    // The file is decrypted in memory (requirement 17), so it is sent as bytes, not with sendFile.
+    res.send(content);
   });
 
   return router;

@@ -1,6 +1,7 @@
 // Reads the invoices table for the managers' invoice list (requirements 11 and 12) and for the
 // customer's own invoices.
 // The invoices themselves are created by Kerem's invoice.service.js after each order.
+const { decryptUser } = require('../utils/dataCrypto');
 
 const WITH_ORDER = {
   order: {
@@ -12,6 +13,12 @@ const WITH_ORDER = {
     },
   },
 };
+
+// The customer's tax ID is stored encrypted (requirement 17); invoices show it in plain text.
+function withPlainCustomer(invoice) {
+  if (!invoice?.order?.user) return invoice;
+  return { ...invoice, order: { ...invoice.order, user: decryptUser(invoice.order.user) } };
+}
 
 // from: first moment to include; to: first moment NOT included (the day after the last day).
 function createdBetween(from, to) {
@@ -34,24 +41,25 @@ function createInvoiceRepository(prisma) {
         prisma.invoice.aggregate({ where, _count: { _all: true }, _sum: { totalPrice: true } }),
       ]);
       return {
-        items,
+        items: items.map(withPlainCustomer),
         total: summary._count._all,
         totalAmount: Number(summary._sum.totalPrice ?? 0),
       };
     },
 
     // All invoices of one customer's orders, newest first ("My invoices", Sprint 5 Review).
-    listForCustomer(userId) {
-      return prisma.invoice.findMany({
+    async listForCustomer(userId) {
+      const items = await prisma.invoice.findMany({
         where: { order: { userId } },
         include: WITH_ORDER,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       });
+      return items.map(withPlainCustomer);
     },
 
     // One invoice with the cards on the order (to view or print it).
-    findById(id) {
-      return prisma.invoice.findUnique({
+    async findById(id) {
+      const invoice = await prisma.invoice.findUnique({
         where: { id },
         include: {
           order: {
@@ -72,6 +80,7 @@ function createInvoiceRepository(prisma) {
           },
         },
       });
+      return withPlainCustomer(invoice);
     },
   };
 }

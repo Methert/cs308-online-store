@@ -15,6 +15,7 @@
     "db:generate": "prisma generate",
     "db:seed": "node prisma/seed.js",
     "db:studio": "prisma studio",
+    "db:encrypt": "node scripts/encrypt-existing-data.js",
     "postinstall": "prisma generate",
     "test:db": "node --test tests/db/*.test.mjs",
     "test:concurrency": "node scripts/concurrency-check.js"

@@ -2,6 +2,7 @@
 // SMTP is optional: if SMTP_HOST is not set the email step is skipped silently.
 const path = require('path');
 const fs   = require('fs');
+const { getDataCrypto } = require('../utils/dataCrypto');
 
 function createInvoiceService({ prisma }) {
   async function generateAndSend(order) {
@@ -42,12 +43,14 @@ function createInvoiceService({ prisma }) {
 // the path stored in invoices.pdf_path. The demo seed uses it too, so its invoices look the same.
 // order needs id, createdAt, deliveryAddress, totalPrice and items with quantity, unitPrice and
 // product.name.
-async function writeInvoicePdf(order, invoiceNumber) {
+// The file is stored encrypted when DATA_ENCRYPTION_KEY is set (requirement 17); pdfBuffer, used
+// for the email attachment, is the plain PDF. invoiceList.service.js decrypts it to serve it.
+async function writeInvoicePdf(order, invoiceNumber, { dataCrypto = getDataCrypto() } = {}) {
   const pdfBuffer = await buildPdf(order, invoiceNumber);
   const invoicesDir = path.join(__dirname, '..', '..', 'public', 'invoices');
   fs.mkdirSync(invoicesDir, { recursive: true });
   const pdfFilename = `${invoiceNumber}.pdf`;
-  fs.writeFileSync(path.join(invoicesDir, pdfFilename), pdfBuffer);
+  fs.writeFileSync(path.join(invoicesDir, pdfFilename), dataCrypto.encryptFile(pdfBuffer));
   return { pdfBuffer, pdfPath: `/invoices/${pdfFilename}` };
 }
 

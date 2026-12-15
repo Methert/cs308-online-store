@@ -42,9 +42,11 @@ function createTestApp({
   logger,
   invoiceDir,
   attachmentDir = TEST_ATTACHMENT_DIR,
+  // A real user.repository.js over a fake table, to test what is stored (dataCrypto.test.js).
+  userRepository: userRepositoryOverride,
 } = {}) {
   const config = buildTestConfig(configOverrides);
-  const userRepository = createInMemoryUserRepository();
+  const userRepository = userRepositoryOverride ?? createInMemoryUserRepository();
   // Fake products and categories (tests/helpers/inMemoryCatalogRepositories.js).
   const catalog = createInMemoryCatalog();
   const reviewRepository = createInMemoryReviewRepository();
