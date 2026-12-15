@@ -741,6 +741,8 @@ The chat history (`GET /api/support/conversations/:id`) lists the same files und
 
 - The type is read from the file's **first bytes**, not from its name or the browser's `Content-Type`: a program renamed to `photo.png` is refused, and a JPEG called `scan.pdf` is stored as `image/jpeg`.
 - A refused file is never written to disk. An accepted one is saved under a random name in `backend/storage/support-attachments/` (outside `public/`, so it cannot be opened without these checks). The original name is only shown to people, cleaned of folders and special characters.
+- The file on disk is **encrypted** with `DATA_ENCRYPTION_KEY` (AES-256-GCM, the same as invoice PDFs, requirement 17) and decrypted only for the people of the chat. Files saved before this, or without a key in local development, are plain and still open. A file encrypted with another key answers `500 The file of this attachment could not be opened`, never broken bytes.
+- Videos can be played and skipped: the download answers `Range: bytes=...` with `206 Partial Content` (and `416` for a part after the end of the file).
 - Downloads are sent with `Cache-Control: private, no-store`.
 
 ## Adding a module (cart, products, reviews, ...)
@@ -799,6 +801,7 @@ Available helpers: `authenticate` (login required, sets `req.user`), `optionalAu
 | The server refuses to start with a missing or weak setting (`JWT_SECRET` < 32 chars)                 | `config/env.js`                                |
 | Customer tax ID and home address are stored encrypted (AES-256-GCM); the API decrypts them           | `utils/dataCrypto.js`, `user.repository.js`    |
 | Invoice PDFs are stored encrypted on disk and decrypted only for the customer and managers           | `invoice.service.js`, `invoiceList.service.js` |
+| Support chat files are stored encrypted on disk and decrypted only for the people of the chat        | `services/supportAttachment.service.js`        |
 | Card numbers: only the last 4 digits and an HMAC are kept                                            | `routes/orders.routes.js`                      |
 | Orders take card stock in card id order, so parallel orders cannot deadlock                          | `routes/orders.routes.js`                      |
 
