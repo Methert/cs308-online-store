@@ -117,6 +117,7 @@ The schema is in [prisma/schema.prisma](prisma/schema.prisma) and is owned by Ah
 - `support_conversations`: one chat with a signed-in customer (`customer_id`, so the agent can see their orders) or a guest (`guest_token` kept by the browser, optional `guest_name`). `status` is `waiting` (in the queue, no agent), `active` (claimed: `agent_id`, `claimed_at`) or `closed` (`closed_at`). The queue is the waiting chats, oldest first (indexed). The API should keep one open chat per customer or guest token.
 - `support_messages`: `sender_type` is `customer` or `agent`; `sender_id` is empty for a guest. `body` may be empty when the message only carries a file.
 - `support_attachments`: file name, type, size and storage path. Only PDF, JPEG/PNG/GIF/WebP images and MP4/WebM/QuickTime videos, up to 25 MB. The files themselves are in `backend/storage/support-attachments/` (not in git, not public); see [Support chat attachments API](#support-chat-attachments-api).
+- The database only accepts a `storage_path` the server generated: a UUID with the extension of the stored type (`support_attachments_storage_path_check`, `support_attachments_storage_type_check`), one row per file (unique), so a row can never point to `../../.env` or to another chat's file. `file_name` is 1-255 characters without folders, quotes or control characters.
 - Deleting a chat deletes its messages and files; deleting a customer deletes their chats.
 
 ### Concurrency check
@@ -132,24 +133,60 @@ docker stop cs308-pg
 
 Do not use `npx prisma dev` for this: it runs every connection through one PGlite session, so parallel requests get mixed up.
 
+### Load test (several roles at once)
+
+`npm run test:load` (requirement 18; Ahmet and Kerem) runs the shop under load through the real API: 25 customers each fill their bag and place 3 orders, while at the same moment the product manager moves shipments to in transit and delivered and the sales manager keeps changing the discounts on the same 8 cards (two distributors, 30 copies each). Afterwards it checks that:
+
+- no request failed with a server error (5xx);
+- stock never went below 0 and every card's stock is its start stock minus the copies sold;
+- every order total is the sum of its lines, and every line was charged the card's price under a discount the sales manager really set;
+- every ordered card is in the shipment of its own distributor, one shipment per distributor;
+- every order's status matches its shipments.
+
+It prints a table of response times per role. It needs the same throwaway local PostgreSQL as the concurrency check, refuses any non-local host and switches email off:
+
+```bash
+LOAD_DATABASE_URL=postgres://postgres:postgres@localhost:55432/postgres npm run test:load
+# bigger run: LOAD_CUSTOMERS=60 LOAD_ORDERS_PER_CUSTOMER=4 LOAD_START_STOCK=60
+```
+
+**Result on 15 Dec 2026** (laptop, local PostgreSQL 18, 60 customers x 4 orders, 8 cards x 60 copies): 1163 requests in 8.7 s, no server errors, all checks passed.
+
+| Role            | Action         | Requests | Answers                    | Median ms | 95% ms | Slowest ms |
+| --------------- | -------------- | -------: | -------------------------- | --------: | -----: | ---------: |
+| customer        | browse         |      240 | 200 x240                   |       394 |    766 |        823 |
+| customer        | add to bag     |      479 | 201 x415, 409 x64          |       332 |    551 |        709 |
+| customer        | place order    |      240 | 201 x171, 400 x16, 409 x53 |       732 |   1192 |       1957 |
+| customer        | view bag       |       53 | 200 x53                    |       318 |    385 |        440 |
+| customer        | update bag     |       99 | 204 x99                    |       148 |    174 |        176 |
+| product manager | list shipments |        2 | 200 x2                     |        11 |    862 |        862 |
+| product manager | move shipment  |       40 | 200 x40                    |         8 |   1028 |       1348 |
+| sales manager   | set discount   |       10 | 200 x10                    |       534 |   2016 |       2016 |
+
+409 means a card sold out while it was in the bag (the customer then empties the bag); 400 is the next order with an empty bag. 471 of the 480 copies were sold and stock ended exactly at the right numbers.
+
+**What it found:** the first runs sometimes answered 500 with PostgreSQL's `deadlock detected` (about 1 run in 7). Two orders with the same cards in a different bag order each locked one card and waited for the other's. `POST /api/orders` now takes the stock in card id order, so the locks are always taken in the same order; after that fix 7 runs in a row had no server errors.
+
 ## Scripts
 
-| Script                     | What it does                                                          |
-| -------------------------- | --------------------------------------------------------------------- |
-| `npm run dev`              | Starts the API with auto-restart                                      |
-| `npm start`                | Starts the API                                                        |
-| `npm test`                 | Runs all unit tests (no database needed)                              |
-| `npm run test:coverage`    | Tests plus a coverage report                                          |
-| `npm run test:db`          | Checks the database rules on an in-memory PostgreSQL (no setup)       |
-| `npm run test:concurrency` | Last-card race through the real order API (needs a local PostgreSQL)  |
-| `npm run setup`            | Creates `.env` if it does not exist                                   |
-| `npm run db:local`         | Starts the local development database                                 |
-| `npm run db:migrate`       | Applies pending migrations (`prisma migrate deploy`)                  |
-| `npm run db:migrate:dev`   | Creates and applies a new migration on the dev database               |
-| `npm run db:generate`      | Generates the Prisma client into `generated/prisma` (also on install) |
-| `npm run db:seed`          | Creates or resets the demo accounts, catalog and orders               |
-| `npm run db:studio`        | Opens Prisma Studio to browse the data                                |
-| `npm run format`           | Formats the code with Prettier (run before committing)                |
+| Script                     | What it does                                                            |
+| -------------------------- | ----------------------------------------------------------------------- |
+| `npm run dev`              | Starts the API with auto-restart                                        |
+| `npm start`                | Starts the API                                                          |
+| `npm test`                 | Runs all unit tests (no database needed)                                |
+| `npm run test:coverage`    | Tests plus a coverage report                                            |
+| `npm run test:db`          | Checks the database rules on an in-memory PostgreSQL (no setup)         |
+| `npm run test:concurrency` | Last-card race through the real order API (needs a local PostgreSQL)    |
+| `npm run test:load`        | Customers, product manager and sales manager at once (local PostgreSQL) |
+| `npm run db:encrypt`       | Encrypts tax IDs, addresses and invoice PDFs stored before encryption   |
+| `npm run setup`            | Creates `.env` if it does not exist                                     |
+| `npm run db:local`         | Starts the local development database                                   |
+| `npm run db:migrate`       | Applies pending migrations (`prisma migrate deploy`)                    |
+| `npm run db:migrate:dev`   | Creates and applies a new migration on the dev database                 |
+| `npm run db:generate`      | Generates the Prisma client into `generated/prisma` (also on install)   |
+| `npm run db:seed`          | Creates or resets the demo accounts, catalog and orders                 |
+| `npm run db:studio`        | Opens Prisma Studio to browse the data                                  |
+| `npm run format`           | Formats the code with Prettier (run before committing)                  |
 
 ## Code layout
 
@@ -740,25 +777,36 @@ Available helpers: `authenticate` (login required, sets `req.user`), `optionalAu
 
 ## Security notes (requirements 17 and 18)
 
-| Measure                                                                                              | Where                                   |
-| ---------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| Passwords are hashed with bcrypt; the hash is never returned                                         | `services/auth.service.js`              |
-| Nobody can register as staff: the role in the request is ignored                                     | `validators/auth.schemas.js`            |
-| Unknown email and wrong password look the same (no account enumeration)                              | `auth.service.js` → `login`             |
-| 20 login/register attempts per IP per 15 minutes                                                     | `routes/auth.routes.js`                 |
-| Tokens accept only `HS256`; tampered roles are rejected; the token holds only id and role            | `utils/tokenService.js`                 |
-| Roles are checked on the server for every protected route                                            | `middleware/requireRole.js`             |
-| Parallel registrations with the same email: the database `UNIQUE` index stops the rest (409)         | `repositories/user.repository.js`       |
-| Internal error details are never sent to the client                                                  | `middleware/errorHandler.js`            |
-| Only product managers change products, stock and categories; customers never see the cost            | `routes/products.routes.js`             |
-| Stock changes are atomic and cannot go below 0, even with parallel requests                          | `repositories/product.repository.js`    |
-| Invalid or too large ids give 400 before reaching the database                                       | `validators/common.js`                  |
-| Every manager, support agent and customer-only route is tested with every role (401 / 403 / allowed) | `tests/roleSeparation.test.js`          |
-| A customer only sees their own invoices (another customer's gives 404)                               | `services/invoiceList.service.js`       |
-| Chat files: type checked from the file's bytes, 25 MB limit, stored outside `public/`                | `services/supportAttachment.service.js` |
-| A return is approved once; the stock comes back once (409 for a second approval)                     | `routes/returns.routes.js`              |
-| Order status only moves forward; a status change and a cancel cannot both win                        | `services/delivery.service.js`          |
-| Security headers (helmet) and CORS limited to our frontend                                           | `app.js`                                |
-| The server refuses to start with a missing or weak setting (`JWT_SECRET` < 32 chars)                 | `config/env.js`                         |
+| Measure                                                                                              | Where                                          |
+| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Passwords are hashed with bcrypt; the hash is never returned                                         | `services/auth.service.js`                     |
+| Nobody can register as staff: the role in the request is ignored                                     | `validators/auth.schemas.js`                   |
+| Unknown email and wrong password look the same (no account enumeration)                              | `auth.service.js` → `login`                    |
+| 20 login/register attempts per IP per 15 minutes                                                     | `routes/auth.routes.js`                        |
+| Tokens accept only `HS256`; tampered roles are rejected; the token holds only id and role            | `utils/tokenService.js`                        |
+| Roles are checked on the server for every protected route                                            | `middleware/requireRole.js`                    |
+| Parallel registrations with the same email: the database `UNIQUE` index stops the rest (409)         | `repositories/user.repository.js`              |
+| Internal error details are never sent to the client                                                  | `middleware/errorHandler.js`                   |
+| Only product managers change products, stock and categories; customers never see the cost            | `routes/products.routes.js`                    |
+| Stock changes are atomic and cannot go below 0, even with parallel requests                          | `repositories/product.repository.js`           |
+| Invalid or too large ids give 400 before reaching the database                                       | `validators/common.js`                         |
+| Every manager, support agent and customer-only route is tested with every role (401 / 403 / allowed) | `tests/roleSeparation.test.js`                 |
+| A customer only sees their own invoices (another customer's gives 404)                               | `services/invoiceList.service.js`              |
+| Chat files: type checked from the file's bytes, 25 MB limit, stored outside `public/`                | `services/supportAttachment.service.js`        |
+| A return is approved once; the stock comes back once (409 for a second approval)                     | `routes/returns.routes.js`                     |
+| Order status only moves forward; a status change and a cancel cannot both win                        | `services/delivery.service.js`                 |
+| Security headers (helmet) and CORS limited to our frontend                                           | `app.js`                                       |
+| The server refuses to start with a missing or weak setting (`JWT_SECRET` < 32 chars)                 | `config/env.js`                                |
+| Customer tax ID and home address are stored encrypted (AES-256-GCM); the API decrypts them           | `utils/dataCrypto.js`, `user.repository.js`    |
+| Invoice PDFs are stored encrypted on disk and decrypted only for the customer and managers           | `invoice.service.js`, `invoiceList.service.js` |
+| Card numbers: only the last 4 digits and an HMAC are kept                                            | `routes/orders.routes.js`                      |
+| Orders take card stock in card id order, so parallel orders cannot deadlock                          | `routes/orders.routes.js`                      |
 
-Credit card data, invoices and other sensitive data are handled in later sprints.
+### Encryption at rest (requirement 17)
+
+Customer tax IDs (`users.tax_id`), home addresses (`users.home_address`) and invoice PDFs (`public/invoices/`) are encrypted with AES-256-GCM, a new random IV per value. Anyone who reads the database or the invoice folder directly only sees `enc:v1:...` or unreadable bytes; the column name is bound to each value, so a tax ID copied into the address column does not decrypt.
+
+- The key is `DATA_ENCRYPTION_KEY` in `.env` (32 random bytes, base64), never in git. `npm run setup` makes one for a new local `.env`. Everyone using the same database needs the **same** key: for the shared Supabase database ask Ahmet. A lost key means the encrypted data cannot be read again.
+- `user.repository.js` encrypts on write and decrypts on read, so services and API answers are unchanged. The invoice list, the agent's customer view and `GET /api/invoices/:id/pdf` decrypt only after the usual role and owner checks.
+- Without a key (local development) new values are stored as plain text; production refuses to start without one. A value that cannot be decrypted reads as empty, never as the ciphertext, and a PDF that cannot be decrypted gives 500 instead of a broken file.
+- Rows and PDFs from before encryption are still read. `npm run db:encrypt` shows how many are still plain; `npm run db:encrypt -- --apply` encrypts them. It skips encrypted values, so it is safe to run again.

@@ -10,6 +10,9 @@ const { createPrismaClient } = require('../src/db/prisma');
 const { seedCatalog } = require('./seed-catalog');
 const { seedDemoOrders } = require('./seed-orders');
 const { seedSampleReviews } = require('./seed-reviews');
+const { seedFinalDemo } = require('./seed-final-demo');
+// Tax ID and home address are stored encrypted, like the API does (requirement 17).
+const { encryptUserData, decryptUser } = require('../src/utils/dataCrypto');
 
 const DEMO_USERS = [
   {
@@ -50,10 +53,11 @@ async function main() {
   try {
     for (const { password, ...user } of DEMO_USERS) {
       const passwordHash = await bcrypt.hash(password, rounds);
+      const stored = encryptUserData({ ...user, passwordHash });
       await prisma.user.upsert({
         where: { email: user.email },
-        update: { ...user, passwordHash },
-        create: { ...user, passwordHash },
+        update: stored,
+        create: stored,
       });
       console.log(`  ✓ ${user.role.padEnd(16)} ${user.email} / ${password}`);
     }
@@ -63,7 +67,10 @@ async function main() {
       `  ✓ catalog          ${catalog.categories} card sets, ${catalog.distributors} distributors, ${catalog.products} products`,
     );
 
-    const customer = await prisma.user.findUnique({ where: { email: DEMO_USERS[0].email } });
+    // Decrypted: demo orders are delivered to the customer's home address.
+    const customer = decryptUser(
+      await prisma.user.findUnique({ where: { email: DEMO_USERS[0].email } }),
+    );
     const orders = await seedDemoOrders(prisma, { customer });
     console.log(
       `  ✓ demo orders      ${orders.created} added, ${orders.total - orders.created} already there, ${orders.pdfs} invoice PDFs written`,
@@ -73,6 +80,12 @@ async function main() {
     const sample = await seedSampleReviews(prisma, { moderator });
     console.log(
       `  ✓ sample reviews   ${sample.reviews} reviews on ${sample.created} new orders, ${sample.total - sample.created} reviewer orders already there`,
+    );
+    const agent = await prisma.user.findUnique({ where: { email: DEMO_USERS[3].email } });
+    const finalDemo = await seedFinalDemo(prisma, { customer, agent });
+    const added = Object.keys(finalDemo).filter((name) => finalDemo[name]);
+    console.log(
+      `  ✓ final demo       split order, pending return, waiting chat, claimed chat with a photo (${added.length ? `added: ${added.join(', ')}` : 'already there'})`,
     );
   } finally {
     await prisma.$disconnect();

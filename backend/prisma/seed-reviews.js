@@ -8,6 +8,7 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { createDemoOrder, ensureInvoicePdf } = require('./seed-orders');
+const { encryptUserData, decryptUser } = require('../src/utils/dataCrypto');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -72,17 +73,19 @@ function buildReviewOrders(products, now = new Date()) {
 
 async function upsertReviewer(prisma, { name, email }) {
   const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) return existing;
+  if (existing) return decryptUser(existing);
   const passwordHash = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10);
-  return prisma.user.create({
-    data: {
+  const created = await prisma.user.create({
+    // The address is stored encrypted, like the API does (requirement 17).
+    data: encryptUserData({
       name,
       email,
       role: 'customer',
       passwordHash,
       homeAddress: 'Kadikoy, Istanbul',
-    },
+    }),
   });
+  return decryptUser(created);
 }
 
 /**

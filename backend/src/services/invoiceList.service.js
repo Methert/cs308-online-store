@@ -4,6 +4,7 @@
 const path = require('path');
 const fs = require('fs');
 const { AppError } = require('../utils/AppError');
+const { getDataCrypto } = require('../utils/dataCrypto');
 
 // Where invoice.service.js writes the PDFs: public/invoices/INV-....pdf
 const INVOICE_DIR = path.join(__dirname, '..', '..', 'public', 'invoices');
@@ -49,7 +50,11 @@ function startOfDay(dateText) {
   return new Date(`${dateText}T00:00:00.000Z`);
 }
 
-function createInvoiceListService({ invoiceRepository, invoiceDir = INVOICE_DIR }) {
+function createInvoiceListService({
+  invoiceRepository,
+  invoiceDir = INVOICE_DIR,
+  dataCrypto = getDataCrypto(),
+}) {
   // customerId: set when a customer asks. Another customer's invoice answers 404, the same as a
   // missing one, so nobody can find out which invoice numbers exist.
   async function findOrThrow(id, { customerId } = {}) {
@@ -91,7 +96,8 @@ function createInvoiceListService({ invoiceRepository, invoiceDir = INVOICE_DIR 
       return toInvoiceDetail(await findOrThrow(id, { customerId }));
     },
 
-    // The full path of the invoice PDF, to send it to the browser for printing or saving.
+    // The invoice PDF, to send it to the browser for printing or saving. The file on disk may be
+    // encrypted (requirement 17); content is always the plain PDF.
     // Only the file name from the database is used, so the path can never leave INVOICE_DIR.
     async getPdfFile(id, { customerId } = {}) {
       const invoice = await findOrThrow(id, { customerId });
@@ -103,7 +109,14 @@ function createInvoiceListService({ invoiceRepository, invoiceDir = INVOICE_DIR 
       if (!fs.existsSync(filePath)) {
         throw new AppError(404, 'The PDF of this invoice was not found on the server');
       }
-      return { filePath, fileName };
+      let content;
+      try {
+        content = dataCrypto.decryptFile(fs.readFileSync(filePath));
+      } catch {
+        // Encrypted with another key, or no key set: never send a broken file.
+        throw new AppError(500, 'The PDF of this invoice could not be opened');
+      }
+      return { filePath, fileName, content };
     },
   };
 }

@@ -18,12 +18,16 @@ const MIGRATIONS_DIR = path.join(
 );
 
 // Migration folders start with a timestamp, so sorting by name applies them in order.
-const migrations = fs
+const migrationNames = fs
   .readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
-  .sort()
-  .map((name) => fs.readFileSync(path.join(MIGRATIONS_DIR, name, 'migration.sql'), 'utf8'));
+  .sort();
+const migrations = migrationNames.map((name) =>
+  fs.readFileSync(path.join(MIGRATIONS_DIR, name, 'migration.sql'), 'utf8'),
+);
+// Position of one migration, for tests that start from the database just before it.
+const migrationIndex = (suffix) => migrationNames.findIndex((name) => name.endsWith(suffix));
 
 let db;
 
@@ -337,9 +341,10 @@ test('a return request starts open and records its refund amount', async () => {
     `INSERT INTO return_requests (order_item_id, user_id, quantity, reason, refund_amount) VALUES (1, 1, 1, 'Wrong condition', 129.00)`,
   );
   const { rows } = await db.query(`SELECT status, reviewed_at, refund_amount FROM return_requests`);
-  assert.deepEqual(rows.map((row) => ({ ...row, refund_amount: Number(row.refund_amount) })), [
-    { status: 'requested', reviewed_at: null, refund_amount: 129 },
-  ]);
+  assert.deepEqual(
+    rows.map((row) => ({ ...row, refund_amount: Number(row.refund_amount) })),
+    [{ status: 'requested', reviewed_at: null, refund_amount: 129 }],
+  );
 });
 
 test('a return request needs at least one card', async () => {
@@ -416,8 +421,14 @@ test('a card has no discount unless one is set', async () => {
 
 test('a discount is between 0 and 90 percent', async () => {
   await db.exec(`UPDATE products SET discount_percent = 90 WHERE id = 1`);
-  await assertRejected(`UPDATE products SET discount_percent = 91 WHERE id = 1`, 'products_discount_percent_check');
-  await assertRejected(`UPDATE products SET discount_percent = -5 WHERE id = 1`, 'products_discount_percent_check');
+  await assertRejected(
+    `UPDATE products SET discount_percent = 91 WHERE id = 1`,
+    'products_discount_percent_check',
+  );
+  await assertRejected(
+    `UPDATE products SET discount_percent = -5 WHERE id = 1`,
+    'products_discount_percent_check',
+  );
 });
 
 // Requirement 13: support chat
@@ -473,7 +484,9 @@ test('a closed chat records when it was closed', async () => {
     `UPDATE support_conversations SET status = 'closed' WHERE id = 1`,
     'support_conversations_closed_check',
   );
-  await db.exec(`UPDATE support_conversations SET status = 'closed', closed_at = now() WHERE id = 1`);
+  await db.exec(
+    `UPDATE support_conversations SET status = 'closed', closed_at = now() WHERE id = 1`,
+  );
 });
 
 test('a chat message cannot be blank text', async () => {
@@ -492,25 +505,81 @@ test('attachments are PDF, image or video files up to 25 MB', async () => {
     INSERT INTO support_conversations (customer_id, updated_at) VALUES (1, now());
     INSERT INTO support_messages (conversation_id, sender_type, sender_id) VALUES (1, 'customer', 1);
     INSERT INTO support_attachments (message_id, file_name, mime_type, size_bytes, storage_path) VALUES
-      (1, 'receipt.pdf', 'application/pdf', 1000, 'chat/1/receipt.pdf'),
-      (1, 'card.jpg', 'image/jpeg', 2000, 'chat/1/card.jpg'),
-      (1, 'unboxing.mp4', 'video/mp4', 26214400, 'chat/1/unboxing.mp4');
+      (1, 'receipt.pdf', 'application/pdf', 1000, '0f8fad5b-d9cb-469f-a165-70867728950e.pdf'),
+      (1, 'card.jpg', 'image/jpeg', 2000, '7c9e6679-7425-40de-944b-e07fc1f90ae7.jpg'),
+      (1, 'unboxing.mp4', 'video/mp4', 26214400, '9b2f1c3e-5d4a-4b6c-8e7f-0a1b2c3d4e5f.mp4');
   `);
   await assertRejected(
-    `INSERT INTO support_attachments (message_id, file_name, mime_type, size_bytes, storage_path) VALUES (1, 'run.exe', 'application/x-msdownload', 10, 'x')`,
+    `INSERT INTO support_attachments (message_id, file_name, mime_type, size_bytes, storage_path) VALUES (1, 'run.exe', 'application/x-msdownload', 10, '22222222-3333-4444-8555-666666666666.pdf')`,
     'support_attachments_mime_type_check',
   );
   await assertRejected(
-    `INSERT INTO support_attachments (message_id, file_name, mime_type, size_bytes, storage_path) VALUES (1, 'big.mp4', 'video/mp4', 26214401, 'x')`,
+    `INSERT INTO support_attachments (message_id, file_name, mime_type, size_bytes, storage_path) VALUES (1, 'big.mp4', 'video/mp4', 26214401, '33333333-4444-4555-8666-777777777777.mp4')`,
     'support_attachments_size_bytes_check',
   );
+});
+
+test('an attachment row can only point to a file name the server generated', async () => {
+  await db.exec(`
+    INSERT INTO support_conversations (customer_id, updated_at) VALUES (1, now());
+    INSERT INTO support_messages (conversation_id, sender_type, sender_id) VALUES (1, 'customer', 1);
+  `);
+  const insert = (fileName, mimeType, storagePath) =>
+    `INSERT INTO support_attachments (message_id, file_name, mime_type, size_bytes, storage_path) VALUES (1, '${fileName}', '${mimeType}', 10, '${storagePath}')`;
+  const uuid = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
+  // A folder, a way out of the attachment folder or a name the customer chose
+  for (const storagePath of ['../../.env', `chat/${uuid}.pdf`, 'receipt.pdf', `${uuid}.exe`]) {
+    await assertRejected(
+      insert('receipt.pdf', 'application/pdf', storagePath),
+      'support_attachments_storage_path_check',
+    );
+  }
+  // The extension must match the stored type
+  await assertRejected(
+    insert('card.png', 'image/png', `${uuid}.pdf`),
+    'support_attachments_storage_type_check',
+  );
+
+  await db.exec(insert('receipt.pdf', 'application/pdf', `${uuid}.pdf`));
+  // Two rows never share one file
+  await assertRejected(
+    insert('copy.pdf', 'application/pdf', `${uuid}.pdf`),
+    'support_attachments_storage_path_key',
+  );
+});
+
+test('an attachment name is 1-255 characters with no folders or control characters', async () => {
+  await db.exec(`
+    INSERT INTO support_conversations (customer_id, updated_at) VALUES (1, now());
+    INSERT INTO support_messages (conversation_id, sender_type, sender_id) VALUES (1, 'customer', 1);
+  `);
+  let n = 0;
+  const insert = (fileName) => {
+    n += 1;
+    const storagePath = `00000000-0000-4000-8000-${String(n).padStart(12, '0')}.png`;
+    return `INSERT INTO support_attachments (message_id, file_name, mime_type, size_bytes, storage_path) VALUES (1, ${fileName}, 'image/png', 10, '${storagePath}')`;
+  };
+  for (const bad of [
+    "''",
+    "'   '",
+    "'../secret.png'",
+    "'a\\b.png'",
+    "E'a\\nb.png'",
+    `'${'a'.repeat(256)}'`,
+    `'say "hi".png'`,
+  ]) {
+    await assertRejected(insert(bad), 'support_attachments_file_name_check');
+  }
+  await db.exec(insert("'Charizard holo (front).png'"));
+  await db.exec(insert(`'${'a'.repeat(255)}'`));
 });
 
 test('deleting a chat removes its messages and attachments', async () => {
   await db.exec(`
     INSERT INTO support_conversations (customer_id, updated_at) VALUES (1, now());
     INSERT INTO support_messages (conversation_id, sender_type, sender_id, body) VALUES (1, 'customer', 1, 'Hi');
-    INSERT INTO support_attachments (message_id, file_name, mime_type, size_bytes, storage_path) VALUES (1, 'a.png', 'image/png', 10, 'x');
+    INSERT INTO support_attachments (message_id, file_name, mime_type, size_bytes, storage_path) VALUES (1, 'a.png', 'image/png', 10, '11111111-2222-4333-8444-555555555555.png');
     DELETE FROM support_conversations WHERE id = 1;
   `);
   const { rows } = await db.query(
@@ -597,7 +666,8 @@ test('the migration moves existing distributors and orders into the new tables',
   // A database at the migration before distributors, with two sellers' cards in one order.
   const old = new PGlite();
   try {
-    for (const sql of migrations.slice(0, -1)) await old.exec(sql);
+    const shipments = migrationIndex('_distributors_shipments');
+    for (const sql of migrations.slice(0, shipments)) await old.exec(sql);
     await old.exec(`
       INSERT INTO users (name, email, password_hash, role, updated_at) VALUES ('Ash', 'ash@example.com', 'hash', 'customer', now());
       INSERT INTO categories (name) VALUES ('Base Set');
@@ -608,7 +678,7 @@ test('the migration moves existing distributors and orders into the new tables',
       INSERT INTO orders (user_id, status, total_price, delivery_address, updated_at) VALUES (1, 'in_transit', 14, 'Istanbul', now());
       INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (1, 1, 1, 2), (1, 2, 1, 3), (1, 3, 1, 9);
     `);
-    await old.exec(migrations.at(-1));
+    await old.exec(migrations[shipments]);
 
     const sellers = await old.query(`
       SELECT p.name, d.name AS distributor FROM products p JOIN distributors d ON d.id = p.distributor_id ORDER BY p.id`);

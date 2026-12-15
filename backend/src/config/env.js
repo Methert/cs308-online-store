@@ -25,6 +25,15 @@ const envSchema = z.object({
   BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(10),
   CLIENT_ORIGIN: z.string().default('http://localhost:5173'),
   AUTH_RATE_LIMIT: z.coerce.number().int().min(1).default(20),
+  // Key for encrypting tax IDs, home addresses and invoice PDFs (requirement 17):
+  // 32 random bytes in base64. Optional in development, required in production.
+  DATA_ENCRYPTION_KEY: z
+    .string()
+    .optional()
+    .refine(
+      (value) => !value || Buffer.from(value.trim(), 'base64').length === 32,
+      'DATA_ENCRYPTION_KEY must be 32 random bytes in base64 (npm run setup makes one)',
+    ),
 });
 
 function loadConfig(env = process.env) {
@@ -37,6 +46,11 @@ function loadConfig(env = process.env) {
   }
 
   const e = result.data;
+  if (e.NODE_ENV === 'production' && !e.DATA_ENCRYPTION_KEY) {
+    throw new Error(
+      'Invalid environment variables:\n  - DATA_ENCRYPTION_KEY: required in production (requirement 17)',
+    );
+  }
   return {
     env: e.NODE_ENV,
     port: e.PORT,
@@ -51,6 +65,7 @@ function loadConfig(env = process.env) {
       .filter(Boolean),
     // Login/register requests allowed per IP in 15 minutes
     authRateLimit: e.AUTH_RATE_LIMIT,
+    dataEncryption: Boolean(e.DATA_ENCRYPTION_KEY),
   };
 }
 

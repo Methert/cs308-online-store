@@ -1,3 +1,5 @@
+const { decryptUser } = require('../utils/dataCrypto');
+
 function createSupportRepository(prisma) {
   const conversationInclude = {
     customer: { select: { id: true, name: true, email: true } },
@@ -91,7 +93,7 @@ function createSupportRepository(prisma) {
     },
 
     async getCustomerContext(customerId) {
-      const [profile, cart, orders] = await Promise.all([
+      const [storedProfile, cart, orders] = await Promise.all([
         prisma.user.findUnique({
           where: { id: customerId },
           select: { id: true, name: true, email: true, homeAddress: true },
@@ -117,7 +119,8 @@ function createSupportRepository(prisma) {
       ]);
 
       return {
-        profile,
+        // The home address is stored encrypted (requirement 17); the agent sees it in plain text.
+        profile: decryptUser(storedProfile),
         cart: cart?.items ?? [],
         orders,
       };

@@ -37,6 +37,12 @@ const content = fs
   .readFileSync(examplePath, 'utf8')
   .replace(/^JWT_SECRET=.*$/m, `JWT_SECRET=${randomSecret()}`)
   .replace(/^CARD_HMAC_SECRET=.*$/m, `CARD_HMAC_SECRET=${randomSecret()}`)
+  // A new .env points at the local database, so it gets its own encryption key (req. 17). An
+  // existing .env is not given one: on the shared Supabase database everyone needs the same key.
+  .replace(
+    /^DATA_ENCRYPTION_KEY=.*$/m,
+    `DATA_ENCRYPTION_KEY=${crypto.randomBytes(32).toString('base64')}`,
+  )
   // Addresses for the local development database (npm run db:local)
   .replace(/^DATABASE_URL=.*$/m, `DATABASE_URL="${LOCAL_URL}"`)
   .replace(/^DIRECT_URL=.*$/m, `DIRECT_URL="${LOCAL_URL}"`);
