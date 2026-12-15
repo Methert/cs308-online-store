@@ -200,6 +200,26 @@ describe('POST /api/orders', () => {
     expect(res.body.data.status).toBe('processing');
   });
 
+  test('takes the stock of the cards in card id order, whatever the bag order (no deadlock)', async () => {
+    const fake = buildFakePrisma();
+    const card = (id) => ({ product: { id, name: `Card ${id}`, price: '1.00', stockQuantity: 5 }, quantity: 1 });
+    fake.cart.findUnique.mockResolvedValue({ id: 10, items: [card(9), card(2), card(5)] });
+    fake.$executeRaw.mockResolvedValue(1);
+    fake.order.create.mockResolvedValue(PLACED_ORDER);
+    fake.payment.create.mockResolvedValue({ id: 1 });
+    const { app, tokenService } = createTestAppWithPrisma(fake);
+    const token = tokenService.sign({ id: 1, role: 'customer' });
+
+    const res = await request(app)
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send(ORDER_BODY);
+
+    expect(res.status).toBe(201);
+    // $executeRaw`... ${quantity} ... ${productId} ... ${quantity}`: the card id is the 2nd value.
+    expect(fake.$executeRaw.mock.calls.map((args) => args[2])).toEqual([2, 5, 9]);
+  });
+
   test('stores a payment record with last-4 digits and an HMAC', async () => {
     const fake = buildFakePrisma();
     fake.cart.findUnique.mockResolvedValue(CART_WITH_ITEMS);

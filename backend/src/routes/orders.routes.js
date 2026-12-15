@@ -93,7 +93,11 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
       // Atomic conditional decrement: WHERE stock_quantity >= needed.
       // If two concurrent orders race for the last card, the second UPDATE touches 0 rows and
       // throws, so only one order succeeds (req. 18).
-      for (const item of cart.items) {
+      // Always in the same order (by card id): two orders with the same cards in a different bag
+      // order would otherwise each lock one card and wait for the other's, and PostgreSQL would
+      // kill one of them with "deadlock detected" (found by npm run test:load).
+      const byCardId = [...cart.items].sort((a, b) => a.product.id - b.product.id);
+      for (const item of byCardId) {
         const updated = await tx.$executeRaw`
           UPDATE products
           SET    stock_quantity = stock_quantity - ${item.quantity}
