@@ -58,9 +58,11 @@ export function ReturnsPage() {
     setError('');
     try {
       const newStatus = await reviewReturn(authorizedRequest, item.id, action);
+      // the answer has no date, the decision was made just now
+      const decidedAt = new Date().toISOString();
       setResource(current => ({
         ...current,
-        returns: current.returns.map(row => (row.id === item.id ? { ...row, status: newStatus } : row)),
+        returns: current.returns.map(row => (row.id === item.id ? { ...row, status: newStatus, decidedAt } : row)),
       }));
       if (newStatus === 'approved') {
         setMessage(`Return #${item.id} was approved. ${money(item.refund)} goes back to ${item.customerName}.`);
@@ -102,8 +104,8 @@ export function ReturnsPage() {
       <table className="data-table">
         <thead><tr>
           <th scope="col">Return</th><th scope="col">Requested on</th><th scope="col">Order</th><th scope="col">Customer</th>
-          <th scope="col">Card</th><th scope="col" className="number">Qty</th><th scope="col" className="number">Refund</th>
-          <th scope="col">Reason</th><th scope="col">Status</th><th scope="col">Action</th>
+          <th scope="col">Card</th><th scope="col" className="number">Qty</th><th scope="col" className="number">Paid per card</th>
+          <th scope="col" className="number">Refund</th><th scope="col">Reason</th><th scope="col">Status</th><th scope="col">Action</th>
         </tr></thead>
         <tbody>
           {shown.map(item => <tr key={item.id}>
@@ -111,14 +113,19 @@ export function ReturnsPage() {
             <td>{formatDate(item.requestedAt)}</td>
             <td>#{item.orderId}</td>
             <td>{item.customerName}<small className="id-note">ID {item.customerId}</small></td>
-            <td>{cardName(item.productId)}<small className="id-note">ID {item.productId}</small></td>
+            <td className="name-cell">{cardName(item.productId)}<small className="id-note">ID {item.productId}</small></td>
             <td className="number">{item.quantity}</td>
-            <td className="number">{money(item.refund)}</td>
+            <td className="number">{money(item.paidPrice)}</td>
+            {/* the small line shows how the refund is made: quantity × the price paid */}
+            <td className="number">{money(item.refund)}<small className="id-note">{item.quantity} × {money(item.paidPrice)}</small></td>
             <td className="reason-cell">{item.reason || 'No reason given'}</td>
-            <td><span className={`status ${item.status}`}>{returnStatusLabels[item.status]}</span></td>
+            <td>
+              <span className={`status ${item.status}`}>{returnStatusLabels[item.status]}</span>
+              {item.decidedAt && <small className="id-note">on {formatDate(item.decidedAt)}</small>}
+            </td>
             <td>{item.status === 'requested' && <div className="row-actions">
               <button className="small-button" type="button" disabled={updating === item.id} onClick={() => decide(item, 'approve')}
-                aria-label={`Approve refund: return #${item.id}, ${cardName(item.productId)}`}>Approve refund</button>
+                aria-label={`Approve refund: return #${item.id}, ${cardName(item.productId)}`}>Approve</button>
               <button className="small-button danger" type="button" disabled={updating === item.id} onClick={() => decide(item, 'reject')}
                 aria-label={`Reject: return #${item.id}, ${cardName(item.productId)}`}>Reject</button>
             </div>}</td>
@@ -133,7 +140,7 @@ export function ReturnsPage() {
     <div className="catalog-heading">
       <div>
         <h1 id="returns-title">Return requests</h1>
-        <p>Approve a refund after the returned card has arrived. The customer gets back the price they paid, and the card goes back into stock.</p>
+        <p>Approve a refund after the returned card has arrived. The refund is the quantity times the price the customer paid per card, with the discount of the order day, so a later price or discount change does not change it. The card goes back into stock.</p>
       </div>
     </div>
     <div className="page-tools">
