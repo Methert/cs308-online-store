@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { Loading, RequestError } from '../components/RequestState.jsx';
+import { EmptyState, Loading, RequestError } from '../components/RequestState.jsx';
 import { fieldErrors } from '../state/api.js';
 import { useShop } from '../state/ShopContext.jsx';
 
@@ -47,7 +47,7 @@ function ProfileForm({ user, updateProfile }) {
     }
   }
 
-  return <form className="account-form" onSubmit={save}>
+  return <form className="account-form" onSubmit={save} aria-busy={saving}>
     <fieldset className="account-fields profile-fields" disabled={saving}>
       {fields.map(({ name, label, ...props }) => <div className="account-field" key={name}>
         <label htmlFor={`profile-${name}`}>{label}</label>
@@ -66,7 +66,7 @@ function ProfileForm({ user, updateProfile }) {
       </button>
     </fieldset>
     {error && <RequestError message={error} />}
-    {message && <p role="status">{message}</p>}
+    {message && <p className="save-message" role="status">{message}</p>}
   </form>;
 }
 
@@ -79,7 +79,7 @@ export function ProfilePage() {
       {authStatus === 'loading' ? <Loading>Loading your profile…</Loading>
         : authStatus === 'error' ? <RequestError message="Your profile could not be loaded." onRetry={retrySession} />
           : user ? <ProfileForm key={user.id} user={user} updateProfile={updateProfile} />
-            : <p className="account-description"><Link className="secondary" to="/sign-in" state={{ from: '/profile' }}>Sign in to view your profile</Link></p>}
+            : <EmptyState title="Sign in to view your profile"><Link className="add" to="/sign-in" state={{ from: '/profile' }}>Sign in</Link></EmptyState>}
     </div>
   </section>;
 }
