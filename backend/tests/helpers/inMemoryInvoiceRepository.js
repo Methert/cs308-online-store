@@ -58,6 +58,10 @@ function createInMemoryInvoiceRepository() {
     async findById(id) {
       return invoices.find((i) => i.id === id) ?? null;
     },
+
+    async findByOrderId(orderId) {
+      return invoices.find((i) => i.orderId === orderId) ?? null;
+    },
   };
 }
 
