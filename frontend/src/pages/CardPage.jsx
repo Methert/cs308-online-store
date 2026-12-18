@@ -5,7 +5,7 @@ import { cardPath, cardStockKey } from '../state/card-links.js';
 import { loadCatalog, rarityLabel, toCard, useCatalog } from '../state/catalog.js';
 import { AddToBagButton, CardImage, CardPrice, Stock, cardLabel } from '../components/ProductCard.jsx';
 import { ProductReviews } from '../components/ProductReviews.jsx';
-import { Loading, RequestError } from '../components/RequestState.jsx';
+import { EmptyState, Loading, RequestError } from '../components/RequestState.jsx';
 import { WishlistButton } from '../components/WishlistButton.jsx';
 import './pages.css';
 
@@ -45,7 +45,7 @@ function CardDetails({ cardId }) {
   return <>
     <h1 id="detail-title" className="detail-heading" tabIndex={-1} ref={heading}>{card?.name ?? 'Card details'}</h1>
     {status === 'loading' && <Loading>Loading card details...</Loading>}
-    {status === 'missing' && <RequestError message="This card is no longer available." />}
+    {status === 'missing' && <EmptyState title="This card is no longer available." />}
     {status === 'error' && <RequestError message={error} onRetry={() => {
       setResource({ status: 'loading' });
       setReload(value => value + 1);
@@ -99,7 +99,7 @@ export function CardPage() {
   if (productId) {
     content = <CardDetails key={productId} cardId={productId} />;
   } else {
-    let message = <RequestError message="This card is no longer available." />;
+    let message = <EmptyState title="This card is no longer available." />;
     if (stockKey && (source === 'idle' || source === 'loading')) message = <Loading>Loading card details...</Loading>;
     if (stockKey && source === 'error') message = <RequestError message={error} onRetry={() => loadCatalog()} />;
     content = <><h1 id="detail-title" className="detail-heading">Card details</h1>{message}</>;

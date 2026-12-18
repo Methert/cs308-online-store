@@ -6,7 +6,7 @@ import { findCard, loadCatalog } from '../state/catalog.js';
 import { emptyCheckout, formatCardNumber, formatExpiry, invoiceNumber, validateCheckout } from '../state/checkout.js';
 import { formatDate } from '../state/orders.js';
 import { fromServerOrder } from '../state/orders-api.js';
-import { Loading, RequestError } from '../components/RequestState.jsx';
+import { EmptyState, Loading, RequestError } from '../components/RequestState.jsx';
 import { useShop } from '../state/ShopContext.jsx';
 import './pages.css';
 
@@ -23,7 +23,7 @@ function Field({ id, label, wide = false, error, ...inputProps }) {
 }
 
 export function CheckoutPage() {
-  const { cart, cents, user, placeOrder, authStatus, cartStatus, cartBusy, mergePending } = useShop();
+  const { cart, cents, user, placeOrder, authStatus, retrySession, cartStatus, cartBusy, mergePending } = useShop();
   const [fields, setFields] = useState(emptyCheckout);
   const [errors, setErrors] = useState({});
   const [orderError, setOrderError] = useState('');
@@ -124,26 +124,27 @@ export function CheckoutPage() {
           </div>
           <div><h3>Deliver to</h3><p>{order.address}</p></div>
         </div>
-        <table className="invoice-table">
-          <thead><tr>
-            <th scope="col">Card</th><th scope="col" className="number">Qty</th>
-            <th scope="col" className="number">Unit price</th><th scope="col" className="number">Amount</th>
-          </tr></thead>
-          <tbody>
-            {/* item.price is the price the customer paid, after the discount */}
-            {order.items.map(item => <tr key={item.id}>
-              <th scope="row">{item.name}</th>
-              <td className="number">{item.quantity}</td>
-              <td className="number">{money(item.price)}</td>
-              <td className="number">{money(item.price * item.quantity)}</td>
-            </tr>)}
-          </tbody>
-          <tfoot>
-            <tr><th scope="row" colSpan="3">Subtotal</th><td className="number">{money(subtotal)}</td></tr>
-            <tr><th scope="row" colSpan="3">Shipping</th><td className="number">Free</td></tr>
-            <tr className="total"><th scope="row" colSpan="3">Total paid</th><td className="number">{money(order.total)}</td></tr>
-          </tfoot>
-        </table>
+        <div className="invoice-lines" role="region" aria-label="Invoice line items" tabIndex={0}>
+          <table className="invoice-table">
+            <thead><tr>
+              <th scope="col">Card</th><th scope="col" className="number">Qty</th>
+              <th scope="col" className="number">Unit price</th><th scope="col" className="number">Amount</th>
+            </tr></thead>
+            <tbody>
+              {order.items.map(item => <tr key={item.id}>
+                <th scope="row">{item.name}</th>
+                <td className="number">{item.quantity}</td>
+                <td className="number">{money(item.price)}</td>
+                <td className="number">{money(item.price * item.quantity)}</td>
+              </tr>)}
+            </tbody>
+            <tfoot>
+              <tr><th scope="row" colSpan="3">Subtotal</th><td className="number">{money(subtotal)}</td></tr>
+              <tr><th scope="row" colSpan="3">Shipping</th><td className="number">Free</td></tr>
+              <tr className="total"><th scope="row" colSpan="3">Total paid</th><td className="number">{money(order.total)}</td></tr>
+            </tfoot>
+          </table>
+        </div>
         <p>Paid with the card ending in {order.cardLast4}.</p>
         <p>A PDF copy of this invoice is emailed to {order.buyer.email}.</p>
       </article>
@@ -171,26 +172,21 @@ export function CheckoutPage() {
   if (authStatus === 'loading') {
     content = <Loading>Checking your account...</Loading>;
   } else if (authStatus === 'error') {
-    content = <p className="account-error">Retry checking your account before checkout.</p>;
+    content = <RequestError message="Your account could not be checked before checkout." onRetry={retrySession} />;
   } else if (cartStatus === 'loading' && !paying) {
     content = <Loading>Loading your bag...</Loading>;
   } else if (cartStatus === 'error' || mergePending) {
     content = <p className="field-help">Reload or combine your bag using the message above before checkout.</p>;
   } else if (items.length === 0 && !paying) {
-    content = <div className="empty sign-in-needed">
-      <h2>Your bag is empty</h2><p>Add a card from the shop before you check out.</p>
+    content = <EmptyState title="Your bag is empty" description="Add a card from the shop before you check out.">
       <Link className="secondary" to="/">Browse cards</Link>
-    </div>;
+    </EmptyState>;
   } else if (!user) {
     // Req. 4: browsing works without an account, ordering needs one
-    content = <div className="empty sign-in-needed">
-      <h2>Sign in to place your order</h2>
-      <p>Your bag is saved and will still be here after you sign in.</p>
-      <div className="result-actions">
-        <Link className="add" to="/sign-in" state={{ from: '/checkout' }}>Sign in</Link>
-        <Link className="secondary" to="/sign-up" state={{ from: '/checkout' }}>Create an account</Link>
-      </div>
-    </div>;
+    content = <EmptyState title="Sign in to place your order" description="Your bag is saved and will still be here after you sign in.">
+      <Link className="add" to="/sign-in" state={{ from: '/checkout' }}>Sign in</Link>
+      <Link className="secondary" to="/sign-up" state={{ from: '/checkout' }}>Create an account</Link>
+    </EmptyState>;
   } else {
     content = <form className="checkout-layout" onSubmit={pay} noValidate>
       <div className="checkout-fields">
@@ -230,7 +226,7 @@ export function CheckoutPage() {
         <div className="summary-row"><span>Shipping</span><span>Free</span></div>
         <div className="summary-row total"><span>Total</span><span>{money(cents)}</span></div>
         <button className="add pay-button" type="submit" disabled={paying || cartBusy || cartStatus !== 'ready' || mergePending}>{paying ? 'Placing order...' : `Pay ${money(cents)}`}</button>
-        <p className="bank-status" role="status">{paying ? 'Placing your order...' : ''}</p>
+        {paying && <Loading>Placing your order...</Loading>}
       </aside>
     </form>;
   }
@@ -240,7 +236,7 @@ export function CheckoutPage() {
     <div className="catalog-heading">
       <div><h1 id="checkout-title">Checkout</h1><p>Enter your delivery address and card to place the order.</p></div>
     </div>
-    {orderError && <><RequestError message={orderError} /><Link to="/orders">Check My orders</Link></>}
+    {orderError && <><RequestError message={orderError} /><Link className="secondary" to="/orders">Check My orders</Link></>}
     {content}
   </section>;
 }

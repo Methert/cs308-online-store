@@ -91,7 +91,7 @@ export function AccountPage({ signUp = false }) {
   }
 
   return <section className="account" aria-labelledby="account-title">
-    <Link className="back-link" to="/">Back to shop</Link>
+    <Link className="back-link" to="/">← Back to shop</Link>
     <div className="account-panel">
       <h1 id="account-title" ref={heading} tabIndex="-1">{signUp ? 'Create an account' : 'Sign in'}</h1>
       <p className="account-description">{signUp ? 'Join Peko Cards.' : 'Welcome back to Peko Cards.'}</p>
@@ -120,7 +120,7 @@ export function AccountPage({ signUp = false }) {
           {error && <p className="account-error" role="alert">{error}</p>}
           <button className="account-submit" type="submit" disabled={submitting}>{submitting ? (signUp ? 'Creating account...' : 'Signing in...') : (signUp ? 'Create account' : 'Sign in')}</button>
         </fieldset>
-        {submitting && <Loading>Checking your account and loading your bag...</Loading>}
+        {submitting && <Loading>{signUp ? 'Creating your account...' : 'Checking your account and loading your bag...'}</Loading>}
       </form>
       <p className="account-switch">
         {signUp ? 'Already have an account? ' : 'New to Peko Cards? '}

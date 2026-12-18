@@ -8,3 +8,11 @@ export function RequestError({ message, onRetry, retryLabel = 'Try again', busy 
     {onRetry && <button className="secondary" type="button" disabled={busy} onClick={onRetry}>{retryLabel}</button>}
   </div>;
 }
+
+export function EmptyState({ title, description, children }) {
+  return <div className="empty">
+    <h2>{title}</h2>
+    {description && <p>{description}</p>}
+    {children && <div className="empty-actions">{children}</div>}
+  </div>;
+}
