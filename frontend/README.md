@@ -34,6 +34,8 @@ The sales manager pages are limited to sales-manager accounts. A staff bar under
 
 Old browser-only demo account and bag records are not sent to the API: their product IDs and account IDs are unrelated to the seeded server records. Server guest and account bags survive refreshes independently of that earlier demo data.
 
+The support agent page is limited to support-agent accounts and linked as **Support queue** in the staff bar. `/support` lists the chats waiting in `/api/support/agent/queue` (oldest first) and the agent's own open chats. `/api/support/agent/stream` sends an event whenever the queue changes; it needs the sign-in token, which `EventSource` cannot send, so the page reads the stream with `fetch`, loads the queue again after every event and connects again 5 seconds after the stream stops. The API sends nothing while the queue does not change, and a stream behind the Vite proxy can die without closing, so after 30 seconds without an event the page also opens a new stream. **Claim** calls `PATCH /api/support/agent/conversations/:id/claim`; the chat then leaves the queue of every other agent, and an agent who was too late sees why. To try it, sign in with `support@pokeshop.test` / `Support123` and start a chat as a guest in another browser window: it shows up without refreshing.
+
 ## Local checks
 
 After following the backend guide and running its seed:
