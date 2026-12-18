@@ -161,7 +161,9 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .date-range .account-field { min-width: 170px; }
 .date-range .account-field input { min-height: 43px; font-size: .875rem; }
 .date-range .account-error { flex-basis: 100%; }
-.data-table .reason-cell { min-width: 180px; white-space: normal; }
+/* the returns table has many columns, so long card names and reasons go on more lines instead of making it wider */
+.data-table .reason-cell { min-width: 140px; white-space: normal; }
+.data-table .name-cell { white-space: normal; }
 .status.requested { background: var(--lilac); color: var(--ink); }
 .status.approved { background: #dcebdc; color: #42624a; }
 .status.rejected { background: #f6dcd6; color: #943b3b; }

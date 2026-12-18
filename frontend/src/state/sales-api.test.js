@@ -61,15 +61,15 @@ test('an invoice from the invoice list gets short names and cents', () => {
   });
 });
 
-test('a return request gets short names and the refund the customer paid in cents', () => {
+test('a return request gets short names, the price paid per card and the refund in cents', () => {
   // GET /api/returns sends the column names of the database, and DECIMAL columns as text
   expect(fromServerReturn({
-    id: 12, order_item_id: 501, user_id: 99, quantity: 2, refund_amount: '39.80', status: 'requested', reason: null,
-    created_at: '2026-12-01T10:00:00.000Z', product_id: 193, order_id: 1001, customer_name: 'Demo Customer',
-    customer_email: 'customer@pokeshop.test',
+    id: 12, order_item_id: 501, user_id: 99, quantity: 2, unit_price: '19.90', refund_amount: '39.80', status: 'requested',
+    reason: null, created_at: '2026-12-01T10:00:00.000Z', reviewed_at: null, product_id: 193, order_id: 1001,
+    customer_name: 'Demo Customer', customer_email: 'customer@pokeshop.test',
   })).toEqual({
-    id: 12, status: 'requested', quantity: 2, refund: 3980, reason: '', requestedAt: '2026-12-01T10:00:00.000Z',
-    orderId: 1001, customerId: 99, customerName: 'Demo Customer', productId: 193,
+    id: 12, status: 'requested', quantity: 2, paidPrice: 1990, refund: 3980, reason: '', requestedAt: '2026-12-01T10:00:00.000Z',
+    decidedAt: null, orderId: 1001, customerId: 99, customerName: 'Demo Customer', productId: 193,
   });
 });
 
