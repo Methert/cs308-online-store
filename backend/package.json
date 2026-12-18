@@ -4,7 +4,7 @@
   "description": "Backend for the CS 308 online store",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "node --watch src/server.js",
+    "dev": "node --watch-path=src src/server.js",
     "test": "jest",
     "test:coverage": "jest --coverage",
     "format": "prettier --write .",
