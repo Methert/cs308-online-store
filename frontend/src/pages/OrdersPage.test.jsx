@@ -47,7 +47,7 @@ test('download uses the authenticated PDF route and saves the blob under the inv
   api.signIn();
   api.overrides.set('GET /api/invoices/mine', success({ invoices: [readyInvoice] }));
   api.overrides.set('GET /api/invoices/37/pdf', failure('The PDF file is missing', 404));
-  const file = new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+  const pdfContents = '%PDF-1.7';
   const createObjectURL = vi.fn(() => 'blob:http://shop.test/invoice');
   vi.stubGlobal('URL', class extends URL {
     static createObjectURL = createObjectURL;
@@ -64,11 +64,14 @@ test('download uses the authenticated PDF route and saves the blob under the inv
     expect((await screen.findByRole('alert')).textContent).toContain('The PDF file is missing');
     expect(createObjectURL).not.toHaveBeenCalled();
 
-    api.overrides.set('GET /api/invoices/37/pdf', new Response(file, { headers: { 'Content-Type': 'application/pdf' } }));
+    api.overrides.set('GET /api/invoices/37/pdf', new Response(pdfContents, { headers: { 'Content-Type': 'application/pdf' } }));
     await user.click(button);
     await waitFor(() => expect(downloads).toEqual([{ href: 'blob:http://shop.test/invoice', name: 'INV-1002.pdf' }]));
+    const [[pdf]] = createObjectURL.mock.calls;
+    expect(pdf.type).toBe('application/pdf');
+    expect(await pdf.text()).toBe(pdfContents);
     expect(screen.queryByRole('alert')).toBeNull();
-    const [download] = api.calls.filter(call => call.path === '/api/invoices/37/pdf');
+    const download = api.calls.filter(call => call.path === '/api/invoices/37/pdf').at(-1);
     expect(download.options.headers).toMatchObject({ Authorization: 'Bearer token:99', Accept: 'application/pdf' });
     expect(download.url).toContain('/api/invoices/37/pdf?download=1');
   } finally {
