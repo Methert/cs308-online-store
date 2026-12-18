@@ -112,23 +112,35 @@ test('sign-up sends required tax ID and address, validates confirmation and then
   });
 });
 
-test('after sign-up the customer signs in with the filled-in email and only then the guest bag is combined', async () => {
+test('signing in after registration restores checkout and keeps the guest bag', async () => {
   const user = userEvent.setup();
+  const email = 'new-customer@example.test';
+  api.overrides.set('POST /api/auth/login', ({ body }) => {
+    const registered = api.users.get('token:100');
+    return registered && body.email === registered.email && body.password === 'Customer123'
+      ? success({ user: registered, token: 'token:100' }) : failure('Invalid email or password', 401);
+  });
   api.guestCarts.set(guestId, [{ id: 173, quantity: 1 }]);
-  renderShop('/sign-in');
+  renderShop('/checkout');
   await readyBag(1);
-  await user.click(screen.getByRole('link', { name: 'Create an account' }));
+  await user.click(screen.getByRole('link', { name: 'Sign up' }));
   await screen.findByRole('heading', { level: 1, name: 'Create an account' });
-  for (const [label, value] of [['Display name', 'Demo'], ['Email address', customer.email], ['Password', 'Customer123'], ['Confirm password', 'Customer123'], ['Tax ID', '12345678901'], ['Home address', '12 Sample Street']]) {
+  for (const [label, value] of [['Display name', 'New Customer'], ['Email address', email], ['Password', 'Customer123'], ['Confirm password', 'Customer123'], ['Tax ID', '12345678901'], ['Home address', '12 Sample Street']]) {
     await user.type(screen.getByLabelText(label, { exact: true }), value);
   }
   await user.click(screen.getByRole('button', { name: 'Create account' }));
   await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+  expect(screen.getByLabelText('Email address').value).toBe(email);
+  expect(sessionStorage.getItem(AUTH_KEY)).toBeNull();
   expect(api.calls.some(call => call.path === '/api/cart/merge')).toBe(false);
   expect(localStorage.getItem(GUEST_KEY)).toBe(guestId);
   await user.type(screen.getByLabelText('Password', { exact: true }), 'Customer123');
   await user.click(screen.getByRole('button', { name: 'Sign in', exact: true }));
-  expect(await screen.findByLabelText('Signed in as Demo Customer')).toBeTruthy();
+  expect(await screen.findByLabelText('Signed in as New Customer')).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Checkout' })).toBeTruthy();
+  const summary = within(await screen.findByRole('complementary', { name: 'Order summary' }));
+  expect(summary.getByText('Pikachu', { exact: false })).toBeTruthy();
+  expect(summary.getByRole('button', { name: /^Pay / }).disabled).toBe(false);
   expect(api.calls.filter(call => call.path === '/api/cart/merge')).toHaveLength(1);
 });
 

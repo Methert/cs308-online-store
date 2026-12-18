@@ -9,7 +9,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function request(path, { token, guestToken, body, signal, timeout = 15000, fetchImpl = globalThis.fetch, ...options } = {}) {
+export async function request(path, { token, guestToken, body, signal, responseType, timeout = 15000, fetchImpl = globalThis.fetch, ...options } = {}) {
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
@@ -20,7 +20,7 @@ export async function request(path, { token, guestToken, body, signal, timeout =
     const response = await fetchImpl(`${API_URL}/api${path}`, {
       ...options,
       headers: {
-        Accept: 'application/json',
+Accept: responseType === 'pdf' ? 'application/pdf' : 'application/json',
         ...(body === undefined || isFormData ? {} : { 'Content-Type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(guestToken ? { 'x-guest-token': guestToken } : {}),
@@ -28,6 +28,12 @@ export async function request(path, { token, guestToken, body, signal, timeout =
       ...(body === undefined ? {} : { body: isFormData ? body : JSON.stringify(body) }),
       signal: controller.signal,
     });
+    if (response.ok && responseType === 'pdf') {
+      if (response.headers.get('Content-Type')?.split(';')[0] !== 'application/pdf') {
+        throw new ApiError('The shop did not return an invoice PDF. Please try again.');
+      }
+      return await response.blob();
+    }
     if (response.status === 204) return null;
     let payload;
     try { payload = await response.json(); }

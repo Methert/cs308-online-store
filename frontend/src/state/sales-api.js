@@ -7,7 +7,7 @@ import { readToken } from './storage.js';
 // The endpoints are in backend/README.md and backend/src/routes:
 //   discounts         PATCH /api/products/:id/discount  { "discountPercent": 20 }
 //   invoice list      GET   /api/invoices?from=&to=&page=  and GET /api/invoices/:id/pdf
-//   return requests   GET   /api/returns  (every request, newest first)
+//   return requests   GET   /api/returns  (every request, newest first, with the price paid per card)
 //                     PATCH /api/returns/:id  { "action": "approve" }  or  { "action": "reject" }
 //   revenue           GET   /api/revenue?from=&to=  (the totals of the range)
 
@@ -138,10 +138,14 @@ export function fromServerReturn(row) {
     id: row.id,
     status: row.status,
     quantity: row.quantity,
-    // the price the customer really paid, after any discount (Req. 16)
+    // the price of one card the customer paid, after the discount of the order day (order_items.unit_price)
+    paidPrice: toCents(row.unit_price),
+    // quantity × the price paid, the backend saves it when the customer asks for the return (Req. 16)
     refund: toCents(row.refund_amount),
     reason: row.reason ?? '',
     requestedAt: row.created_at,
+    // when the sales manager approved or rejected it, null while it is waiting
+    decidedAt: row.reviewed_at ?? null,
     orderId: row.order_id,
     customerId: row.user_id,
     customerName: row.customer_name,

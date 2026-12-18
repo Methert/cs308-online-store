@@ -1,0 +1,217 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test, vi } from 'vitest';
+import { formatTime } from '../state/support-api.js';
+import { api, customer, failure, success } from '../test/api-fixture.js';
+import { renderShop } from '../test/render-shop.jsx';
+
+const supportAgent = { ...customer, id: 9, name: 'Support Agent', email: 'support@pokeshop.test', role: 'support_agent' };
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+// the queue the way GET /api/support/agent/queue sends it: waiting chats oldest first, each with its newest message
+function fakeQueue() {
+  const queue = {
+    waiting: [
+      { id: 21, customerId: null, guestName: 'Misty', status: 'waiting', agentId: null, claimedAt: null, createdAt: '2026-12-18T09:00:00.000Z',
+        customer: null, messages: [{ id: 301, senderType: 'customer', body: 'Hi! Do you ship to Izmir?', createdAt: '2026-12-18T09:00:00.000Z' }] },
+      // the customer only sent a photo, so the message has no text
+      { id: 22, customerId: 99, guestName: null, status: 'waiting', agentId: null, claimedAt: null, createdAt: '2026-12-18T09:05:00.000Z',
+        customer: { id: 99, name: 'Demo Customer', email: 'customer@pokeshop.test' },
+        messages: [{ id: 302, senderType: 'customer', body: null, createdAt: '2026-12-18T09:05:00.000Z' }] },
+    ],
+    active: [],
+  };
+  api.overrides.set('GET /api/support/agent/queue', () => success(queue));
+  return queue;
+}
+
+// A fake agent stream: the test sends events and the page reads them like the real stream.
+// Every connection gets a new stream (StrictMode connects twice), send() goes to the newest one.
+function fakeStream() {
+  const stream = { connections: 0 };
+  api.overrides.set('GET /api/support/agent/stream', ({ options }) => {
+    stream.connections += 1;
+    const encoder = new TextEncoder();
+    const ready = [];
+    // the read() that waits for the next piece
+    let waiting = null;
+    const give = result => {
+      if (waiting) waiting.resolve(result);
+      else ready.push(result);
+      waiting = null;
+    };
+    // like a real fetch, leaving the page stops the reading
+    options.signal?.addEventListener('abort', () => waiting?.reject(new DOMException('The user aborted a request.', 'AbortError')));
+    stream.send = (name, data = {}) => give({ done: false, value: encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`) });
+    stream.end = () => give({ done: true });
+    const reader = {
+      read: () => (ready.length ? Promise.resolve(ready.shift()) : new Promise((resolve, reject) => { waiting = { resolve, reject }; })),
+      cancel: async () => give({ done: true }),
+    };
+    return { ok: true, status: 200, body: { getReader: () => reader } };
+  });
+  return stream;
+}
+
+function chatNumbers(tableName) {
+  const table = screen.getByRole('table', { name: tableName });
+  return within(table).getAllByRole('rowheader').map(cell => cell.textContent);
+}
+
+test('a customer cannot open the support queue', async () => {
+  api.signIn(customer);
+  renderShop('/support');
+  expect(await screen.findByRole('heading', { name: 'Support agent access required' })).toBeTruthy();
+  expect(api.calls.some(call => call.path.startsWith('/api/support/agent'))).toBe(false);
+});
+
+test('the waiting chats are shown oldest first with who wrote and the last message', async () => {
+  api.signIn(supportAgent);
+  fakeQueue();
+  fakeStream();
+  renderShop('/support');
+  await screen.findByRole('table', { name: 'Waiting chats' });
+  expect(chatNumbers('Waiting chats')).toEqual(['#21', '#22']);
+  expect(screen.getByRole('heading', { name: 'Waiting chats (2)' })).toBeTruthy();
+  const [, guest, member] = within(screen.getByRole('table', { name: 'Waiting chats' })).getAllByRole('row');
+  expect(within(guest).getByText('Misty')).toBeTruthy();
+  expect(within(guest).getByText('Not signed in')).toBeTruthy();
+  expect(within(guest).getByText('Hi! Do you ship to Izmir?')).toBeTruthy();
+  expect(within(guest).getByText(formatTime('2026-12-18T09:00:00.000Z'))).toBeTruthy();
+  expect(within(member).getByText('Demo Customer')).toBeTruthy();
+  expect(within(member).getByText('Customer · ID 99')).toBeTruthy();
+  expect(within(member).getByText('Sent a file')).toBeTruthy();
+  expect(screen.getByText('You have no open chats. Claim one from the waiting chats.')).toBeTruthy();
+  // the stream needs the sign-in token like the other agent requests
+  const streamCall = api.calls.find(call => call.path === '/api/support/agent/stream');
+  expect(streamCall.options.headers.Authorization).toBe('Bearer token:9');
+});
+
+test('a new chat shows up without refreshing when the stream tells about it', async () => {
+  api.signIn(supportAgent);
+  const queue = fakeQueue();
+  const stream = fakeStream();
+  renderShop('/support');
+  await screen.findByRole('table', { name: 'Waiting chats' });
+  expect(screen.getByText('Connecting to live updates...')).toBeTruthy();
+  await act(async () => stream.send('connected'));
+  expect(await screen.findByText('Live: new chats show up here without refreshing.')).toBeTruthy();
+
+  // a guest without a name starts a chat in another browser
+  queue.waiting.push({ id: 23, customerId: null, guestName: null, status: 'waiting', agentId: null, claimedAt: null, createdAt: '2026-12-18T09:20:00.000Z',
+    customer: null, messages: [{ id: 303, senderType: 'customer', body: 'Is this Pikachu near mint?', createdAt: '2026-12-18T09:20:00.000Z' }] });
+  await act(async () => stream.send('queue_added', { conversationId: 23 }));
+  expect(await screen.findByText('Is this Pikachu near mint?')).toBeTruthy();
+  expect(chatNumbers('Waiting chats')).toEqual(['#21', '#22', '#23']);
+  expect(screen.getByRole('button', { name: 'Claim chat #23 with Guest' })).toBeTruthy();
+});
+
+test('claiming a chat moves it to my chats', async () => {
+  const user = userEvent.setup();
+  api.signIn(supportAgent);
+  const queue = fakeQueue();
+  fakeStream();
+  api.overrides.set('PATCH /api/support/agent/conversations/21/claim', () => {
+    const [chat] = queue.waiting.splice(0, 1);
+    const claimed = { ...chat, status: 'active', agentId: 9, claimedAt: '2026-12-18T09:10:00.000Z' };
+    queue.active.push(claimed);
+    return success({ conversation: claimed, customerContext: null });
+  });
+  renderShop('/support');
+  await user.click(await screen.findByRole('button', { name: 'Claim chat #21 with Misty' }));
+  expect(await screen.findByText('You claimed chat #21 with Misty. It is now in My chats.')).toBeTruthy();
+  await screen.findByRole('table', { name: 'My chats' });
+  expect(chatNumbers('My chats')).toEqual(['#21']);
+  expect(screen.getByText(formatTime('2026-12-18T09:10:00.000Z'))).toBeTruthy();
+  expect(chatNumbers('Waiting chats')).toEqual(['#22']);
+  expect(screen.getByRole('heading', { name: 'My chats (1)' })).toBeTruthy();
+});
+
+test('a chat that another agent claimed first shows the reason and leaves the list', async () => {
+  const user = userEvent.setup();
+  api.signIn(supportAgent);
+  const queue = fakeQueue();
+  fakeStream();
+  api.overrides.set('PATCH /api/support/agent/conversations/22/claim', () => {
+    // another agent was a moment faster
+    queue.waiting.splice(1, 1);
+    return failure('Conversation has already been claimed by another agent', 409);
+  });
+  renderShop('/support');
+  await user.click(await screen.findByRole('button', { name: 'Claim chat #22 with Demo Customer' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Chat #22: Conversation has already been claimed by another agent');
+  await waitFor(() => expect(chatNumbers('Waiting chats')).toEqual(['#21']));
+  expect(screen.getByRole('heading', { name: 'My chats (0)' })).toBeTruthy();
+});
+
+test('a chat that another agent claims leaves this queue at once', async () => {
+  api.signIn(supportAgent);
+  const queue = fakeQueue();
+  const stream = fakeStream();
+  renderShop('/support');
+  await screen.findByRole('button', { name: 'Claim chat #21 with Misty' });
+  // the other agent's page claimed it, the stream tells every agent
+  queue.waiting.splice(0, 1);
+  await act(async () => stream.send('queue_claimed', { conversationId: 21, agentId: 12 }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Claim chat #21 with Misty' })).toBeNull());
+  expect(chatNumbers('Waiting chats')).toEqual(['#22']);
+});
+
+test('when the live stream stops the page says so and connects again', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  api.signIn(supportAgent);
+  fakeQueue();
+  const stream = fakeStream();
+  renderShop('/support');
+  await screen.findByRole('table', { name: 'Waiting chats' });
+  await act(async () => stream.send('connected'));
+  await screen.findByText('Live: new chats show up here without refreshing.');
+  const connections = stream.connections;
+
+  // for example the API was restarted
+  await act(async () => stream.end());
+  expect(await screen.findByText('Live updates stopped. Trying again in a few seconds...')).toBeTruthy();
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(stream.connections).toBe(connections + 1);
+  await act(async () => stream.send('connected'));
+  expect(await screen.findByText('Live: new chats show up here without refreshing.')).toBeTruthy();
+});
+
+test('a stream that stays quiet is opened again without saying it stopped', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  api.signIn(supportAgent);
+  const queue = fakeQueue();
+  const stream = fakeStream();
+  renderShop('/support');
+  await screen.findByRole('table', { name: 'Waiting chats' });
+  await act(async () => stream.send('connected'));
+  await screen.findByText('Live: new chats show up here without refreshing.');
+  const connections = stream.connections;
+
+  // no chat came for 30 seconds, the stream could be dead without being closed
+  await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+  expect(stream.connections).toBe(connections + 1);
+  expect(screen.getByText('Live: new chats show up here without refreshing.')).toBeTruthy();
+
+  // the new stream is the one that is read now
+  queue.waiting.push({ id: 23, customerId: null, guestName: 'Brock', status: 'waiting', agentId: null, claimedAt: null, createdAt: '2026-12-18T09:40:00.000Z',
+    customer: null, messages: [{ id: 304, senderType: 'customer', body: 'Do you have sealed booster boxes?', createdAt: '2026-12-18T09:40:00.000Z' }] });
+  await act(async () => stream.send('queue_added', { conversationId: 23 }));
+  expect(await screen.findByText('Do you have sealed booster boxes?')).toBeTruthy();
+});
+
+test('a support queue that could not be loaded can be loaded again', async () => {
+  const user = userEvent.setup();
+  api.signIn(supportAgent);
+  fakeStream();
+  api.overrides.set('GET /api/support/agent/queue', failure('The database is not reachable', 503));
+  renderShop('/support');
+  expect((await screen.findByRole('alert')).textContent).toContain('The support queue could not be loaded. The database is not reachable');
+  fakeQueue();
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  await screen.findByRole('table', { name: 'Waiting chats' });
+  expect(chatNumbers('Waiting chats')).toEqual(['#21', '#22']);
+});

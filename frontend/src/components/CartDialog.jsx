@@ -5,7 +5,7 @@ import { useCatalog } from '../state/catalog.js';
 import { useShop } from '../state/ShopContext.jsx';
 import { CardImage, CardPrice } from './ProductCard.jsx';
 import { Modal } from './Modal.jsx';
-import { Loading, RequestError } from './RequestState.jsx';
+import { EmptyState, Loading, RequestError } from './RequestState.jsx';
 import { BagStatus } from './BagStatus.jsx';
 
 export function CartDialog({ open, onClose }) {
@@ -22,11 +22,11 @@ export function CartDialog({ open, onClose }) {
       <h2 id="cart-title">Your bag</h2>
       <button className="close" ref={closeButton} type="button" onClick={onClose} aria-label="Close bag">×</button>
     </div>
-    {authStatus === 'loading' && <Loading>Checking your account...</Loading>}
-    {authStatus === 'error' && <RequestError message={sessionError} onRetry={retrySession} retryLabel="Retry account" />}
-    {cartStatus === 'loading' && authStatus === 'ready' && <Loading>Loading your bag...</Loading>}
-    <BagStatus />
     <div className="cart-items">
+      {authStatus === 'loading' && <Loading>Checking your account...</Loading>}
+      {authStatus === 'error' && <RequestError message={sessionError} onRetry={retrySession} retryLabel="Retry account" />}
+      {cartStatus === 'loading' && authStatus === 'ready' && <Loading>Loading your bag...</Loading>}
+      <BagStatus />
       {cart.length ? cart.map(item => {
         const catalogCard = cards.find(product => product.id === item.id);
         const card = item.card ?? catalogCard;
@@ -50,7 +50,8 @@ export function CartDialog({ open, onClose }) {
           </div>
           <CardPrice card={card} quantity={item.quantity} />
         </article>;
-      }) : cartStatus === 'ready' && <div className="empty"><h3>Your bag is empty</h3><p>Browse the catalog to add a card.</p></div>}
+      }) : authStatus === 'ready' && cartStatus === 'ready' && !mergePending
+        && <EmptyState title="Your bag is empty" description="Browse the catalog to add a card." />}
     </div>
     {cart.length > 0 && <div className="cart-summary">
       <div><strong>Subtotal</strong><strong>{money(cents)}</strong></div>

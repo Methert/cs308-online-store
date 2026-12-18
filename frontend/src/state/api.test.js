@@ -23,6 +23,11 @@ test('204 does not try to read a JSON response', async () => {
   expect(await request('/cart', { method: 'DELETE' })).toBeNull();
 });
 
+test('a PDF request rejects a successful HTML response instead of downloading it', async () => {
+  const fetchImpl = vi.fn(async () => new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } }));
+  await expect(request('/invoices/37/pdf', { responseType: 'pdf', fetchImpl })).rejects.toThrow('did not return an invoice PDF');
+});
+
 test('an unreadable success response becomes a visible request error', async () => {
   api.overrides.set('GET /api/cart', { ok: true, status: 200, json: async () => { throw new Error('HTML'); } });
   await expect(request('/cart')).rejects.toThrow('unreadable');

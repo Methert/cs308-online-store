@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useShop } from '../state/ShopContext.jsx';
 
 export function Brand() {
@@ -11,6 +11,8 @@ export function Brand() {
 export function Header({ onOpenBag }) {
   const { user, count, signOut, authStatus, cartStatus, cartBusy, retrySession } = useShop();
   const navigate = useNavigate();
+  const { pathname, search, hash, state } = useLocation();
+  const from = pathname === '/sign-in' || pathname === '/sign-up' ? state?.from : `${pathname}${search}${hash}`;
   return <header className="header">
     <div className="shell header-inner">
       <Brand />
@@ -23,8 +25,8 @@ export function Header({ onOpenBag }) {
           </Link>
           <button className="sign-out-button" type="button" disabled={cartBusy} onClick={async () => { await signOut(); navigate('/'); }}>Sign out</button>
         </div> : <div className="guest-actions">
-          <Link className="sign-in-link" to="/sign-in">Sign in</Link>
-          <Link className="sign-up-link" to="/sign-up">Sign up</Link>
+          <Link className="sign-in-link" to="/sign-in" state={{ from }}>Sign in</Link>
+          <Link className="sign-up-link" to="/sign-up" state={{ from }}>Sign up</Link>
         </div>}
         {(!user || user.role === 'customer') && <Link className="orders-nav" to="/orders">My orders</Link>}
         {(!user || user.role === 'customer') && <Link className="wishlist-nav" to="/wishlist">Wish list</Link>}

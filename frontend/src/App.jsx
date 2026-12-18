@@ -14,6 +14,7 @@ import { WishlistPage } from './pages/WishlistPage.jsx';
 import { ReturnsPage } from './pages/ReturnsPage.jsx';
 import { RevenuePage } from './pages/RevenuePage.jsx';
 import { SalesPage } from './pages/SalesPage.jsx';
+import { SupportPage } from './pages/SupportPage.jsx';
 import { useShop } from './state/ShopContext.jsx';
 import { WishlistProvider } from './state/WishlistContext.jsx';
 import { BagStatus } from './components/BagStatus.jsx';
@@ -61,6 +62,7 @@ function ShopApp() {
         <Route path="/sales" element={<SalesPage />} />
         <Route path="/returns" element={<ReturnsPage />} />
         <Route path="/revenue" element={<RevenuePage />} />
+        <Route path="/support" element={<SupportPage />} />
         <Route path="*" element={<section className="account"><h1>Page not found</h1><Link className="back-link" to="/">Back to shop</Link></section>} />
       </Routes>
     </main>

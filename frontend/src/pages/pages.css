@@ -1,15 +1,15 @@
 /* Styles for the checkout, order history and management pages.
    Colors and the shared classes (.add, .secondary, .account-field...) come from styles.css. */
 
-.page { padding: 42px 0 64px; }
+.page { padding: var(--page-top) 0 var(--page-bottom); }
 .page .back-link { display: inline-block; margin-bottom: 14px; }
-.page .empty h2 { font-size: 1.25rem; }
+.page > .catalog-heading + :is(.empty, .product-grid, .field-help) { margin-top: var(--section-gap); }
 a.add { display: inline-flex; align-items: center; justify-content: center; }
-.add.checkout-link { display: flex; min-height: 43px; margin-top: 12px; font-size: 1rem; }
+.add.checkout-link { display: flex; min-height: var(--control-height); margin-top: 12px; font-size: 1rem; }
 .footer-links { display: flex; flex-wrap: wrap; gap: 14px; font-size: .875rem; font-weight: 600; }
 .footer-links a:hover { text-decoration: underline; }
 
-.panel { padding: 22px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.panel { min-width: 0; padding: var(--panel-padding); border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .panel h2 { font-size: 1.25rem; }
 
 /* form fields, on top of .account-field from styles.css */
@@ -22,8 +22,8 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .card-input { font-variant-numeric: tabular-nums; letter-spacing: .04em; }
 
 /* checkout */
-.checkout-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; gap: 20px; margin-top: 26px; }
-.checkout-fields { display: grid; gap: 20px; }
+.checkout-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; gap: var(--section-gap); margin-top: var(--section-gap); }
+.checkout-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
 .checkout-fields fieldset { min-width: 0; margin: 0; }
 .checkout-fields legend { float: left; width: 100%; margin: 0 0 14px; padding: 0; font-size: 1.25rem; font-weight: 600; }
 .checkout-fields .form-grid, .test-cards { clear: both; }
@@ -35,13 +35,12 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .summary-items { margin: 14px 0 6px; padding: 0; list-style: none; }
 .summary-items li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: .875rem; }
 .summary-items img { border-radius: 5%; }
+.summary-items li > span { overflow-wrap: anywhere; }
 .summary-items small { display: block; color: var(--muted); font-size: .75rem; }
 .summary-row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: .875rem; }
 .summary-row.total { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 1.125rem; font-weight: 600; }
 .summary .account-error { margin-top: 8px; }
 .add.pay-button { width: 100%; min-height: 46px; margin-top: 14px; font-size: 1rem; }
-.bank-status { min-height: 21px; margin-top: 10px; color: var(--muted); font-size: .875rem; text-align: center; }
-.sign-in-needed { margin-top: 26px; }
 
 /* bank result */
 .bank-result { max-width: 620px; margin-inline: auto; text-align: center; }
@@ -54,17 +53,18 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .receipt h2 { margin-bottom: 8px; font-size: 1.125rem; }
 .receipt-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: .875rem; }
 .receipt-row.total { border-bottom: 0; font-size: 1.125rem; font-weight: 600; }
-.receipt p { margin-top: 6px; color: var(--muted); font-size: .875rem; }
+.receipt p { margin-top: 6px; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
 .invoice-top { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 12px 20px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 .invoice-top h2 { margin-bottom: 0; }
 .invoice-top p { margin-top: 2px; }
 .invoice-details { display: grid; gap: 3px; margin: 0; font-size: .875rem; }
 .invoice-details div { display: flex; justify-content: space-between; gap: 14px; }
 .invoice-details dt { color: var(--muted); }
-.invoice-details dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-.invoice-parties { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px 20px; padding-block: 14px; }
+.invoice-details dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.invoice-parties { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 14px 20px; padding-block: 14px; }
 .invoice-parties h3 { color: var(--muted); font-size: .75rem; letter-spacing: .04em; text-transform: uppercase; }
-.invoice .invoice-parties p { margin-top: 3px; color: var(--ink); overflow-wrap: anywhere; }
+.invoice .invoice-parties p { margin-top: 3px; color: var(--ink); }
+.invoice-lines { max-width: 100%; overflow-x: auto; }
 .invoice-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
 .invoice-table th, .invoice-table td { padding: 8px 0 8px 12px; border-bottom: 1px solid var(--border); text-align: left; font-weight: 400; }
 .invoice-table th:first-child { padding-left: 0; overflow-wrap: anywhere; }
@@ -74,12 +74,12 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .invoice-table tfoot tr > * { border-bottom: 0; }
 .invoice-table .total > * { color: var(--ink); font-size: 1.125rem; font-weight: 600; }
 .result-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
-.result-actions .add { min-height: 43px; padding-inline: 15px; }
+.result-actions .add { min-height: var(--control-height); padding-inline: 15px; }
 
 /* order history */
 .page-tools { margin-top: 22px; padding-block: 13px; border-block: 1px solid var(--border); }
-.order-list { display: grid; gap: 14px; }
-.order-card { padding: 18px 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.order-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
+.order-card { padding: var(--panel-padding); border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow-wrap: anywhere; }
 .order-card.new-order { border-color: var(--lilac-border); box-shadow: 0 0 0 3px var(--lilac); }
 .order-top { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 10px; }
 .order-top h2 { font-size: 1.25rem; }
@@ -101,6 +101,9 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .order-items li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); font-size: .875rem; }
 .order-bottom { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; color: var(--muted); font-size: .875rem; }
 .order-bottom strong { color: var(--ink); font-size: 1.125rem; }
+.invoice-tools { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.order-invoice { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.order-invoice-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; font-size: .875rem; }
 .order-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
 .order-card .account-error { margin-top: 10px; }
 .order-return { margin-top: 14px; }
@@ -161,7 +164,9 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .date-range .account-field { min-width: 170px; }
 .date-range .account-field input { min-height: 43px; font-size: .875rem; }
 .date-range .account-error { flex-basis: 100%; }
-.data-table .reason-cell { min-width: 180px; white-space: normal; }
+/* the returns table has many columns, so long card names and reasons go on more lines instead of making it wider */
+.data-table .reason-cell { min-width: 140px; white-space: normal; }
+.data-table .name-cell { white-space: normal; }
 .status.requested { background: var(--lilac); color: var(--ink); }
 .status.approved { background: #dcebdc; color: #42624a; }
 .status.rejected { background: #f6dcd6; color: #943b3b; }
@@ -186,10 +191,13 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .revenue-chart .chart-hit { fill: transparent; }
 .revenue-chart .chart-day:hover .chart-hit { fill: var(--lilac); }
 
+/* support agent page */
+.data-table .message-cell { min-width: 220px; white-space: normal; }
+
 /* "Print list" on the invoices tab: only the page content goes on paper */
 @media print {
   .skip, .header, .staff-nav, .footer, .toast, .back-link, .tabs, .date-range, .support-widget, .no-print { display: none !important; }
-  .table-wrap { overflow: visible; border: 0; }
+  .table-wrap, .invoice-lines { overflow: visible; border: 0; }
 }
 
 @media (max-width: 920px) {
@@ -197,7 +205,6 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 }
 
 @media (max-width: 700px) {
-  .page { padding-top: 28px; }
   .checkout-layout { grid-template-columns: minmax(0, 1fr); }
   .summary { position: static; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -205,6 +212,7 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 
 @media (max-width: 400px) {
   .form-grid { grid-template-columns: minmax(0, 1fr); }
-  .panel, .order-card { padding: 16px; }
   .order-steps li { font-size: .6875rem; }
+  .invoice-table th, .invoice-table td { padding-left: 6px; }
+  .invoice-table thead .number { white-space: normal; }
 }

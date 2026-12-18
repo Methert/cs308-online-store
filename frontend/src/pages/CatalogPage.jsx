@@ -1,6 +1,6 @@
 import { ProductCard } from '../components/ProductCard.jsx';
 import { loadCatalog, rarityLabel, useCatalog } from '../state/catalog.js';
-import { Loading, RequestError } from '../components/RequestState.jsx';
+import { EmptyState, Loading, RequestError } from '../components/RequestState.jsx';
 
 export function CatalogPage({ filters, onFilters }) {
   const { cards, source, error } = useCatalog();
@@ -50,10 +50,9 @@ export function CatalogPage({ filters, onFilters }) {
     <div className="product-grid">
       {results.map(card => <ProductCard key={card.id} card={card} />)}
     </div>
-    {source === 'api' && !results.length && <div className="empty">
-      <h3>{cards.length ? 'No cards found' : 'No cards available yet'}</h3>
-      <p>{cards.length ? 'Try another search or clear the rarity filter.' : 'Please check back soon.'}</p>
+    {source === 'api' && !results.length && <EmptyState title={cards.length ? 'No cards found' : 'No cards available yet'}
+      description={cards.length ? 'Try another search or clear the rarity filter.' : 'Please check back soon.'}>
       {cards.length > 0 && <button className="secondary" type="button" onClick={() => onFilters({ query: '', rarity: 'all', descriptions: false })}>Clear filters</button>}
-    </div>}
+    </EmptyState>}
   </section>;
 }

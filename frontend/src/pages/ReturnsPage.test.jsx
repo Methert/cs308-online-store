@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
+import { formatDate } from '../state/orders.js';
 import { api, customer, failure, success } from '../test/api-fixture.js';
 import { renderShop } from '../test/render-shop.jsx';
 
@@ -10,13 +11,14 @@ const salesManager = { ...customer, id: 8, name: 'Sales Manager', email: 'sales@
 function fakeReturns() {
   const buyer = { user_id: 99, customer_name: 'Demo Customer', customer_email: 'customer@pokeshop.test' };
   const returns = [
-    { id: 13, order_item_id: 502, quantity: 2, refund_amount: '39.80', status: 'requested', reason: null,
-      created_at: '2026-12-02T08:30:00.000Z', product_id: 193, order_id: 1001, ...buyer },
-    { id: 12, order_item_id: 501, quantity: 1, refund_amount: '28.90', status: 'requested', reason: 'The card arrived bent',
-      created_at: '2026-12-01T10:00:00.000Z', product_id: 166, order_id: 1001, ...buyer },
+    { id: 13, order_item_id: 502, quantity: 2, unit_price: '19.90', refund_amount: '39.80', status: 'requested', reason: null,
+      created_at: '2026-12-02T08:30:00.000Z', reviewed_at: null, product_id: 193, order_id: 1001, ...buyer },
+    { id: 12, order_item_id: 501, quantity: 1, unit_price: '28.90', refund_amount: '28.90', status: 'requested', reason: 'The card arrived bent',
+      created_at: '2026-12-01T10:00:00.000Z', reviewed_at: null, product_id: 166, order_id: 1001, ...buyer },
     // product 999 was taken off sale, so it is not one of the shop's cards
-    { id: 9, order_item_id: 498, quantity: 1, refund_amount: '22.50', status: 'approved', reason: 'Wrong card',
-      created_at: '2026-11-20T12:00:00.000Z', product_id: 999, order_id: 1002, ...buyer },
+    // it was bought with 20% off (22.50 -> 18.00), so the refund is 18.00 and not 22.50
+    { id: 9, order_item_id: 498, quantity: 1, unit_price: '18.00', refund_amount: '18.00', status: 'approved', reason: 'Wrong card',
+      created_at: '2026-11-20T12:00:00.000Z', reviewed_at: '2026-11-22T12:00:00.000Z', product_id: 999, order_id: 1002, ...buyer },
   ];
   api.overrides.set('GET /api/returns', () => success({ returns }));
   return returns;
@@ -68,6 +70,30 @@ test('the waiting return requests are shown first and the filters need no new re
   expect(screen.getByRole('heading', { name: 'No rejected returns' })).toBeTruthy();
 });
 
+test('each return shows the price paid per card, the refund and the decision', async () => {
+  const user = userEvent.setup();
+  api.signIn(salesManager);
+  const returns = fakeReturns();
+  renderShop('/returns');
+  await screen.findAllByRole('rowheader');
+  // the refund is the quantity times the price the customer paid per card (Req. 16)
+  const waiting = screen.getAllByRole('row')[1];
+  expect(within(waiting).getByText('$19.90')).toBeTruthy();
+  expect(within(waiting).getByText('$39.80')).toBeTruthy();
+  expect(within(waiting).getByText('2 × $19.90')).toBeTruthy();
+  expect(within(waiting).getByText('Requested')).toBeTruthy();
+  // nobody decided it yet, so it has no date
+  expect(within(waiting).queryByText(/^on /)).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'All' }));
+  const decided = screen.getAllByRole('row')[3];
+  // bought with a discount: the price paid and the refund are the same amount
+  expect(within(decided).getAllByText('$18.00')).toHaveLength(2);
+  expect(within(decided).getByText('1 × $18.00')).toBeTruthy();
+  expect(within(decided).getByText('Approved')).toBeTruthy();
+  expect(within(decided).getByText(`on ${formatDate(returns[2].reviewed_at)}`)).toBeTruthy();
+});
+
 test('approving a return refunds the customer and loads the shop stock again', async () => {
   const user = userEvent.setup();
   api.signIn(salesManager);
@@ -87,6 +113,8 @@ test('approving a return refunds the customer and loads the shop stock again', a
   expect(returnNumbers()).toEqual(['#12', '#9']);
   const row = screen.getAllByRole('row')[1];
   expect(within(row).getByText('Approved')).toBeTruthy();
+  // the date of the decision is today
+  expect(within(row).getByText(`on ${formatDate(new Date().toISOString())}`)).toBeTruthy();
   expect(within(row).queryByRole('button')).toBeNull();
   // the card is back in stock, so the shop loads its products again
   expect(api.calls.slice(api.calls.indexOf(call)).some(later => later.path === '/api/products')).toBe(true);

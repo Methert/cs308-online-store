@@ -82,6 +82,31 @@ function createInvoiceRepository(prisma) {
       });
       return withPlainCustomer(invoice);
     },
+
+    // One invoice looked up by its order (for the customer's own invoice view, req. 4).
+    findByOrderId(orderId) {
+      return prisma.invoice.findUnique({
+        where: { orderId },
+        include: {
+          order: {
+            select: {
+              ...WITH_ORDER.order.select,
+              createdAt: true,
+              items: {
+                select: {
+                  id: true,
+                  productId: true,
+                  quantity: true,
+                  unitPrice: true,
+                  product: { select: { name: true, model: true } },
+                },
+                orderBy: { id: 'asc' },
+              },
+            },
+          },
+        },
+      });
+    },
   };
 }
 
