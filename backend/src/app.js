@@ -156,7 +156,7 @@ function createApp({
   app.use('/api/cart', createCartRouter(deps));
   // The product manager's status route must come before Kerem's order router (see the file).
   app.use('/api/orders', createOrderStatusRouter({ ...deps, deliveryService }));
-  app.use('/api/orders', createOrderRouter({ ...deps, config }));
+  app.use('/api/orders', createOrderRouter({ ...deps, config, invoiceListService }));
   app.use('/api/revenue', createRevenueRouter(deps));
   app.use('/api/returns', createReturnsRouter(deps));
   app.use('/api/deliveries', createDeliveryRouter({ ...deps, deliveryService }));

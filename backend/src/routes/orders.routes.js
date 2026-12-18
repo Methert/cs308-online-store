@@ -2,6 +2,8 @@
 //   POST /api/orders                   -> place order from cart (req. 3, 4)
 //   GET  /api/orders                   -> list my orders with status (req. 3)
 //   GET  /api/orders/:id               -> single order detail
+//   GET  /api/orders/:id/invoice       -> customer's own invoice detail (req. 4)
+//   GET  /api/orders/:id/invoice/pdf   -> customer's own invoice PDF (req. 4)
 //   PUT  /api/orders/:id/cancel        -> cancel while still processing (req. 14)
 //   POST /api/orders/:id/return        -> request return within 30 days of delivery (req. 16)
 //
@@ -48,7 +50,7 @@ function parseOrderId(raw) {
   return parseId(raw, 'Order id');
 }
 
-function createOrderRouter({ prisma, authenticate, requireRole, config }) {
+function createOrderRouter({ prisma, authenticate, requireRole, config, invoiceListService }) {
   const router = express.Router();
   router.use(authenticate); // every order endpoint requires login
 
@@ -176,6 +178,24 @@ function createOrderRouter({ prisma, authenticate, requireRole, config }) {
     const order = await prisma.order.findUnique({ where: { id }, include: ORDER_INCLUDE });
     if (!order || order.userId !== req.user.id) throw new AppError(404, 'Order not found');
     res.json({ data: order });
+  });
+
+  // GET /api/orders/:id/invoice  – customer's own invoice (req. 4)
+  // Returns 404 when the invoice is not ready yet or the order belongs to someone else.
+  router.get('/:id/invoice', async (req, res) => {
+    const id = parseOrderId(req.params.id);
+    const invoice = await invoiceListService.getInvoiceForCustomer(id, req.user.id);
+    res.json({ data: { invoice } });
+  });
+
+  // GET /api/orders/:id/invoice/pdf  – download/view the customer's own invoice PDF (req. 4)
+  router.get('/:id/invoice/pdf', async (req, res) => {
+    const id = parseOrderId(req.params.id);
+    const { filePath, fileName } = await invoiceListService.getPdfFileForCustomer(id, req.user.id);
+    const disposition = req.query.download === '1' ? 'attachment' : 'inline';
+    res.set('Content-Disposition', `${disposition}; filename="${fileName}"`);
+    res.type('application/pdf');
+    res.sendFile(filePath);
   });
 
   // PUT /api/orders/:id/cancel  – only while status = processing (req. 14)

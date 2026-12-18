@@ -118,6 +118,27 @@ function createInvoiceListService({
       }
       return { filePath, fileName, content };
     },
+
+    // Customer-facing: return the invoice detail for the customer's own order (req. 4).
+    // Returns 404 when the invoice does not exist or belongs to a different user.
+    async getInvoiceForCustomer(orderId, userId) {
+      const invoice = await invoiceRepository.findByOrderId(orderId);
+      if (!invoice || invoice.order?.user?.id !== userId) throw new AppError(404, 'Invoice not found');
+      return toInvoiceDetail(invoice);
+    },
+
+    // Customer-facing: return the PDF path for the customer's own order invoice (req. 4).
+    async getPdfFileForCustomer(orderId, userId) {
+      const invoice = await invoiceRepository.findByOrderId(orderId);
+      if (!invoice || invoice.order?.user?.id !== userId) throw new AppError(404, 'Invoice not found');
+      if (!invoice.pdfPath) throw new AppError(404, 'The PDF of this invoice is not ready yet');
+      const fileName = path.basename(invoice.pdfPath);
+      const filePath = path.join(invoiceDir, fileName);
+      if (!fs.existsSync(filePath)) {
+        throw new AppError(404, 'The PDF of this invoice was not found on the server');
+      }
+      return { filePath, fileName };
+    },
   };
 }
 
