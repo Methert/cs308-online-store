@@ -1,10 +1,11 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, test } from 'vitest';
 import { api, customer, deferred, failure, guestId, success } from './test/api-fixture.js';
 import { readyBag, renderShop } from './test/render-shop.jsx';
 import { AUTH_KEY, GUEST_KEY } from './state/storage.js';
 import { loadCatalog, resetCatalog } from './state/catalog.js';
+import { expect, test, vi } from 'vitest';
+import { request } from './state/api.js';
 
 async function fillLogin(user, password = 'Customer123') {
   await user.type(await screen.findByLabelText('Email address'), customer.email);
@@ -300,4 +301,30 @@ test('two editions with the same name have distinct links that resolve the match
   await user.click(links[1]);
   expect(await screen.findByText('SV03.5/173-EX')).toBeTruthy();
   expect(api.calls.some(call => call.path === '/api/products/900')).toBe(true);
+});
+
+test('request sends FormData directly without Content-Type: application/json', async () => {
+  const fetchImpl = vi.fn().mockResolvedValue({
+    ok: true,
+    status: 200,
+    json: async () => ({ data: { ok: true } }),
+  });
+
+  const formData = new FormData();
+  formData.append('file', new Blob(['hello'], { type: 'text/plain' }), 'hello.txt');
+
+  const result = await request('/support/conversations/1/attachments', {
+    method: 'POST',
+    body: formData,
+    token: 'test-token',
+    fetchImpl,
+  });
+
+  expect(result).toEqual({ ok: true });
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+  const [, init] = fetchImpl.mock.calls[0];
+  expect(init.body).toBe(formData);
+  expect(init.headers['Content-Type']).toBeUndefined();
+  expect(init.headers.Authorization).toBe('Bearer test-token');
 });
