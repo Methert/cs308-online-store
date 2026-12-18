@@ -188,6 +188,9 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .revenue-chart .chart-hit { fill: transparent; }
 .revenue-chart .chart-day:hover .chart-hit { fill: var(--lilac); }
 
+/* support agent page */
+.data-table .message-cell { min-width: 220px; white-space: normal; }
+
 /* "Print list" on the invoices tab: only the page content goes on paper */
 @media print {
   .skip, .header, .staff-nav, .footer, .toast, .back-link, .tabs, .date-range, .support-widget, .no-print { display: none !important; }

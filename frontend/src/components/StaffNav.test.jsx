@@ -6,6 +6,7 @@ import { readyBag, renderShop } from '../test/render-shop.jsx';
 
 const productManager = { ...customer, id: 7, name: 'Demo Manager', email: 'pm@pokeshop.test', role: 'product_manager' };
 const salesManager = { ...customer, id: 8, name: 'Sales Manager', email: 'sales@pokeshop.test', role: 'sales_manager' };
+const supportAgent = { ...customer, id: 9, name: 'Support Agent', email: 'support@pokeshop.test', role: 'support_agent' };
 
 // the links of the staff bar as [text, address]
 function staffLinks() {
@@ -44,4 +45,11 @@ test('a sales manager gets the sales pages and the open page is marked', async (
   await user.click(screen.getByRole('link', { name: 'Revenue' }));
   expect(await screen.findByRole('heading', { name: 'Revenue and profit' })).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Revenue' }).getAttribute('aria-current')).toBe('page');
+});
+
+test('a support agent gets the support queue', async () => {
+  api.signIn(supportAgent);
+  renderShop('/');
+  await screen.findByRole('navigation', { name: 'Staff pages' });
+  expect(staffLinks()).toEqual([['Support queue', '/support']]);
 });

@@ -12,6 +12,9 @@ const staffLinks = {
     { to: '/returns', label: 'Return requests' },
     { to: '/revenue', label: 'Revenue' },
   ],
+  support_agent: [
+    { to: '/support', label: 'Support queue' },
+  ],
 };
 
 // Bar under the header with the pages of the signed-in staff member.
