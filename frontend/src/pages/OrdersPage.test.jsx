@@ -16,6 +16,78 @@ test('guests are asked to sign in and no private orders are requested', async ()
   await readyBag(0);
   expect(screen.getByRole('heading', { name: 'Sign in to see your orders' })).toBeTruthy();
   expect(api.calls.some(call => call.path === '/api/orders')).toBe(false);
+  expect(api.calls.some(call => call.path === '/api/invoices/mine')).toBe(false);
+});
+
+const readyInvoice = { id: 37, orderId: 1002, invoiceNumber: 'INV-1002', pdfUrl: '/api/invoices/37/pdf' };
+
+test('each invoice is matched to its order and only ready PDFs can be downloaded', async () => {
+  const user = userEvent.setup();
+  api.signIn();
+  const pendingInvoice = { id: 35, orderId: 1001, invoiceNumber: 'INV-1001', pdfUrl: null };
+  api.overrides.set('GET /api/invoices/mine', success({ invoices: [pendingInvoice, readyInvoice] }));
+  renderShop('/orders');
+
+  const ready = within(await screen.findByRole('article', { name: 'Order #1002' }));
+  expect(await ready.findByText('INV-1002')).toBeTruthy();
+  expect(ready.getByRole('button', { name: 'Download PDF' })).toBeTruthy();
+  const pending = within(screen.getByRole('article', { name: 'Order #1001' }));
+  expect(pending.getByText('INV-1001')).toBeTruthy();
+  expect(pending.getByText('PDF unavailable')).toBeTruthy();
+  expect(pending.queryByRole('button', { name: 'Download PDF' })).toBeNull();
+  expect(api.calls.find(call => call.path === '/api/invoices/mine').options.headers.Authorization).toBe('Bearer token:99');
+
+  api.overrides.set('GET /api/invoices/mine', success({ invoices: [{ ...pendingInvoice, pdfUrl: '/api/invoices/35/pdf' }, readyInvoice] }));
+  await user.click(screen.getByRole('button', { name: 'Refresh invoices' }));
+  expect(await pending.findByRole('button', { name: 'Download PDF' })).toBeTruthy();
+});
+
+test('download uses the authenticated PDF route and saves the blob under the invoice number', async () => {
+  const user = userEvent.setup();
+  api.signIn();
+  api.overrides.set('GET /api/invoices/mine', success({ invoices: [readyInvoice] }));
+  api.overrides.set('GET /api/invoices/37/pdf', failure('The PDF file is missing', 404));
+  const file = new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+  const createObjectURL = vi.fn(() => 'blob:http://shop.test/invoice');
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = createObjectURL;
+    static revokeObjectURL = vi.fn();
+  });
+  const downloads = [];
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+    downloads.push({ href: this.href, name: this.download });
+  });
+  try {
+    renderShop('/orders');
+    const button = await screen.findByRole('button', { name: 'Download PDF' });
+    await user.click(button);
+    expect((await screen.findByRole('alert')).textContent).toContain('The PDF file is missing');
+    expect(createObjectURL).not.toHaveBeenCalled();
+
+    api.overrides.set('GET /api/invoices/37/pdf', new Response(file, { headers: { 'Content-Type': 'application/pdf' } }));
+    await user.click(button);
+    await waitFor(() => expect(downloads).toEqual([{ href: 'blob:http://shop.test/invoice', name: 'INV-1002.pdf' }]));
+    expect(screen.queryByRole('alert')).toBeNull();
+    const [download] = api.calls.filter(call => call.path === '/api/invoices/37/pdf');
+    expect(download.options.headers).toMatchObject({ Authorization: 'Bearer token:99', Accept: 'application/pdf' });
+    expect(download.url).toContain('/api/invoices/37/pdf?download=1');
+  } finally {
+    click.mockRestore();
+  }
+});
+
+test('invoice list errors leave orders visible and have a separate retry', async () => {
+  const user = userEvent.setup();
+  api.signIn();
+  api.overrides.set('GET /api/invoices/mine', failure('Unavailable', 503));
+  renderShop('/orders');
+  expect((await screen.findByRole('alert')).textContent).toContain('Your invoices could not be loaded');
+  expect(screen.getAllByRole('article')).toHaveLength(3);
+
+  api.overrides.set('GET /api/invoices/mine', success({ invoices: [readyInvoice] }));
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('INV-1002')).toBeTruthy();
+  expect(api.calls.filter(call => call.path === '/api/orders')).toHaveLength(1);
 });
 
 test('order loading does not briefly show an empty history', async () => {

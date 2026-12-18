@@ -129,6 +129,11 @@ export function createApiFixture() {
       else items.push({ id, quantity });
       return success({}, method === 'POST' ? 201 : 200);
     }
+    if (path === '/api/invoices/mine') {
+      if (!user) return failure('Authentication required', 401);
+      if (user.role !== 'customer') return failure('Forbidden', 403);
+      return success({ invoices: [] });
+    }
     if (path === '/api/orders') {
       if (!user) return failure('Authentication required', 401);
       if (method === 'GET') return success({ orders: fixture.orders.filter(order => order.userId === user.id) });
