@@ -215,3 +215,70 @@ test('a support queue that could not be loaded can be loaded again', async () =>
   await screen.findByRole('table', { name: 'Waiting chats' });
   expect(chatNumbers('Waiting chats')).toEqual(['#21', '#22']);
 });
+
+
+test('support agent can open an active chat, view customer context, reply, and close it', async () => {
+  const user = userEvent.setup();
+  api.signIn(supportAgent);
+  fakeStream();
+
+  const activeChat = {
+    id: 22,
+    customerId: 99,
+    guestName: null,
+    status: 'active',
+    agentId: supportAgent.id,
+    claimedAt: '2026-12-18T09:10:00.000Z',
+    createdAt: '2026-12-18T09:05:00.000Z',
+    customer: { id: 99, name: 'Demo Customer', email: 'customer@pokeshop.test' },
+    messages: [
+      { id: 302, senderType: 'customer', body: 'Where is my order?', createdAt: '2026-12-18T09:05:00.000Z' },
+    ],
+  };
+
+  let closed = false;
+  api.overrides.set('GET /api/support/agent/queue', () =>
+    success({ waiting: [], active: closed ? [] : [activeChat] }),
+  );
+  api.overrides.set('GET /api/support/conversations/22', () =>
+    success({ conversation: activeChat }),
+  );
+  api.overrides.set('GET /api/support/agent/conversations/22/context', () =>
+    success({
+      customer: { id: 99, name: 'Demo Customer', email: 'customer@pokeshop.test' },
+      orders: [{ id: 1001 }],
+    }),
+  );
+  api.overrides.set('POST /api/support/conversations/22/messages', ({ body }) => {
+    const sent = {
+      id: 303,
+      senderType: 'agent',
+      body: body.body,
+      createdAt: '2026-12-18T09:15:00.000Z',
+    };
+    activeChat.messages.push(sent);
+    return success({ message: sent });
+  });
+  api.overrides.set('PATCH /api/support/conversations/22/close', () => {
+    closed = true;
+    return success({ conversation: { ...activeChat, status: 'closed' } });
+  });
+
+  renderShop('/support');
+
+  await user.click(await screen.findByRole('button', { name: 'Open chat #22 with Demo Customer' }));
+
+  const panel = await screen.findByLabelText('Chat #22');
+  expect(within(panel).getByText('Customer context')).toBeTruthy();
+  expect(within(panel).getByText('Demo Customer (customer@pokeshop.test)')).toBeTruthy();
+  expect(within(panel).getByText('Orders: 1')).toBeTruthy();
+  expect(within(panel).getByText(/Where is my order\?/)).toBeTruthy();
+
+  await user.type(within(panel).getByPlaceholderText('Type a reply...'), 'It ships tomorrow!');
+  await user.click(within(panel).getByRole('button', { name: 'Send' }));
+  expect(await within(panel).findByText(/It ships tomorrow!/)).toBeTruthy();
+
+  await user.click(within(panel).getByRole('button', { name: 'Close chat' }));
+  await waitFor(() => expect(screen.queryByLabelText('Chat #22')).toBeNull());
+  expect(screen.getByText('Closed chat #22.')).toBeTruthy();
+});
