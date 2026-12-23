@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { API_URL, request } from '../state/api.js';
 import { useShop } from '../state/ShopContext.jsx';
 
@@ -30,12 +30,22 @@ export function SupportChatWidget() {
   const [conversation, setConversation] = useState(null);
   const [guestName, setGuestName] = useState('');
   const [draft, setDraft] = useState('');
+  const [selectedFile, setSelectedFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const fileInputRef = useRef(null);
 
   const callSupport = async (path, options = {}) => {
     if (user) return authorizedRequest(path, options);
     return request(path, { ...options, guestToken: saved?.guestToken });
+  };
+
+  const attachmentUrl = (attachmentId, download = false) => {
+    const params = new URLSearchParams();
+    if (!user && saved?.guestToken) params.set('guestToken', saved.guestToken);
+    if (download) params.set('download', '1');
+    const query = params.toString();
+    return `${API_URL}/api/support/attachments/${attachmentId}${query ? `?${query}` : ''}`;
   };
 
   // Load existing conversation when opened
@@ -125,14 +135,25 @@ export function SupportChatWidget() {
 
   async function handleSend(event) {
     event.preventDefault();
-    if (busy || !draft.trim() || !conversation?.id) return;
+    if (busy || (!draft.trim() && !selectedFile) || !conversation?.id) return;
     setBusy(true);
     setError('');
     try {
-      const data = await callSupport(`/support/conversations/${conversation.id}/messages`, {
-        method: 'POST',
-        body: { body: draft.trim(), ...(!user && saved?.guestToken ? { guestToken: saved.guestToken } : {}) },
-      });
+      let data;
+      if (selectedFile) {
+        const formData = new FormData();
+        formData.append('file', selectedFile);
+        if (draft.trim()) formData.append('message', draft.trim());
+        data = await callSupport(`/support/conversations/${conversation.id}/attachments`, {
+          method: 'POST',
+          body: formData,
+        });
+      } else {
+        data = await callSupport(`/support/conversations/${conversation.id}/messages`, {
+          method: 'POST',
+          body: { body: draft.trim(), ...(!user && saved?.guestToken ? { guestToken: saved.guestToken } : {}) },
+        });
+      }
       setConversation((current) =>
         current
           ? {
@@ -144,6 +165,8 @@ export function SupportChatWidget() {
           : current,
       );
       setDraft('');
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     } catch (err) {
       setError(err.message);
     } finally {
@@ -172,7 +195,20 @@ export function SupportChatWidget() {
     saveChat(null);
     setSaved(null);
     setConversation(null);
+    setSelectedFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
     setError('');
+  }
+
+  function handleFileChange(event) {
+    const file = event.target.files?.[0] ?? null;
+    setSelectedFile(file);
+    setError('');
+  }
+
+  function clearSelectedFile() {
+    setSelectedFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
   }
 
   if (user?.role === 'support_agent') return null;
@@ -248,7 +284,45 @@ export function SupportChatWidget() {
                     <span className="support-msg-author">
                       {msg.senderType === 'agent' ? 'Support Agent' : user?.name ?? guestName ?? 'You'}
                     </span>
-                    <p>{msg.body}</p>
+                    {msg.body && <p>{msg.body}</p>}
+                    {(msg.attachments ?? []).map((att) => {
+                      const viewUrl = attachmentUrl(att.id);
+                      const downloadUrl = attachmentUrl(att.id, true);
+                      if (att.mimeType?.startsWith('image/')) {
+                        return (
+                          <a
+                            key={att.id}
+                            href={viewUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="support-attachment-link"
+                          >
+                            <img src={viewUrl} alt={att.fileName} className="support-attachment-image" />
+                          </a>
+                        );
+                      }
+                      if (att.mimeType?.startsWith('video/')) {
+                        return (
+                          <video
+                            key={att.id}
+                            src={viewUrl}
+                            controls
+                            className="support-attachment-video"
+                          />
+                        );
+                      }
+                      return (
+                        <a
+                          key={att.id}
+                          href={downloadUrl}
+                          className="support-attachment-file"
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {att.fileName}
+                        </a>
+                      );
+                    })}
                   </li>
                 ))}
               </ul>
@@ -262,26 +336,57 @@ export function SupportChatWidget() {
                   </button>
                 </div>
               ) : (
-                <form className="support-reply" onSubmit={handleSend}>
-                  <input
-                    type="text"
-                    aria-label="Support message"
-                    placeholder="Type a message..."
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                  />
-                  <button type="submit" className="add" disabled={busy || !draft.trim()}>
-                    Send
-                  </button>
-                  <button
-                    type="button"
-                    className="small-button danger"
-                    onClick={handleCloseChat}
-                    disabled={busy}
-                  >
-                    End
-                  </button>
-                </form>
+                <>
+                  {selectedFile && (
+                    <div className="support-selected-file">
+                      <span>{selectedFile.name}</span>
+                      <button
+                        type="button"
+                        className="small-button"
+                        onClick={clearSelectedFile}
+                        aria-label="Remove selected file"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
+                  <form className="support-reply" onSubmit={handleSend}>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*,video/*,application/pdf"
+                      onChange={handleFileChange}
+                      hidden
+                    />
+                    <button
+                      type="button"
+                      className="small-button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={busy}
+                      aria-label="Attach file"
+                    >
+                      Attach
+                    </button>
+                    <input
+                      type="text"
+                      aria-label="Support message"
+                      placeholder="Type a message..."
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                    />
+                    <button type="submit" className="add" disabled={busy || (!draft.trim() && !selectedFile)}>
+                      Send
+                    </button>
+                    <button
+                      type="button"
+                      className="small-button danger"
+                      onClick={handleCloseChat}
+                      disabled={busy}
+                    >
+                      End
+                    </button>
+                  </form>
+                </>
               )}
             </>
           )}

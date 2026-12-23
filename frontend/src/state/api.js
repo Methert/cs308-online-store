@@ -16,15 +16,16 @@ export async function request(path, { token, guestToken, body, signal, responseT
   if (signal?.aborted) controller.abort();
   const timer = setTimeout(abort, timeout);
   try {
+    const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
     const response = await fetchImpl(`${API_URL}/api${path}`, {
       ...options,
       headers: {
-        Accept: responseType === 'pdf' ? 'application/pdf' : 'application/json',
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+Accept: responseType === 'pdf' ? 'application/pdf' : 'application/json',
+        ...(body === undefined || isFormData ? {} : { 'Content-Type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(guestToken ? { 'x-guest-token': guestToken } : {}),
       },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(body === undefined ? {} : { body: isFormData ? body : JSON.stringify(body) }),
       signal: controller.signal,
     });
     if (response.ok && responseType === 'pdf') {
