@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { Loading, RequestError } from '../components/RequestState.jsx';
-import { claimChat, formatTime, loadAgentQueue, watchAgentQueue } from '../state/support-api.js';
+import {
+  claimChat,
+  closeConversation,
+  formatTime,
+  loadAgentQueue,
+  loadConversation,
+  loadCustomerContext,
+  sendAgentMessage,
+  watchAgentQueue,
+} from '../state/support-api.js';
 import { useShop } from '../state/ShopContext.jsx';
 import './pages.css';
 
@@ -37,6 +46,11 @@ export function SupportPage() {
   const [live, setLive] = useState('connecting');
   // id of the chat that is being claimed right now
   const [claiming, setClaiming] = useState(null);
+  const [activeChatId, setActiveChatId] = useState(null);
+  const [chatDetail, setChatDetail] = useState(null);
+  const [customerContext, setCustomerContext] = useState(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [sending, setSending] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const isAgent = user?.role === 'support_agent';
@@ -86,6 +100,24 @@ export function SupportPage() {
     };
   }, [isAgent, user?.id, authStatus]);
 
+  useEffect(() => {
+    if (!isAgent || authStatus !== 'ready' || !activeChatId) return;
+    const controller = new AbortController();
+    Promise.all([
+      loadConversation(authorizedRequest, activeChatId, controller.signal),
+      loadCustomerContext(authorizedRequest, activeChatId, controller.signal).catch(() => null),
+    ])
+      .then(([conversation, context]) => {
+        if (controller.signal.aborted) return;
+        setChatDetail(conversation);
+        setCustomerContext(context);
+      })
+      .catch(err => {
+        if (!controller.signal.aborted) setError(err.message);
+      });
+    return () => controller.abort();
+  }, [isAgent, authStatus, activeChatId, authorizedRequest, reload]);
+
   // a claimed chat leaves the queue of every other support agent
   async function claim(chat) {
     setClaiming(chat.id);
@@ -94,6 +126,7 @@ export function SupportPage() {
     try {
       const claimed = await claimChat(authorizedRequest, chat.id);
       setMessage(`You claimed chat #${claimed.id} with ${claimed.from}. It is now in My chats.`);
+      setActiveChatId(claimed.id);
     } catch (err) {
       // 409 means another agent was faster (or the chat was closed), the next load takes it off the list
       setError(`Chat #${chat.id}: ${err.message}`);
@@ -101,6 +134,51 @@ export function SupportPage() {
       setClaiming(null);
       // the queue changed either way, load it again without waiting for the stream
       setReload(count => count + 1);
+    }
+  }
+
+  async function handleSendReply(event) {
+    event.preventDefault();
+    const body = replyDraft.trim();
+    if (!body || !activeChatId || sending) return;
+    setSending(true);
+    setError('');
+    try {
+      const sent = await sendAgentMessage(authorizedRequest, activeChatId, body);
+      setReplyDraft('');
+      setChatDetail(current =>
+        current
+          ? {
+              ...current,
+              messages: current.messages.some(m => m.id === sent.id)
+                ? current.messages
+                : [...current.messages, sent],
+            }
+          : current,
+      );
+      setReload(count => count + 1);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function handleCloseChat() {
+    if (!activeChatId || sending) return;
+    setSending(true);
+    setError('');
+    try {
+      await closeConversation(authorizedRequest, activeChatId);
+      setMessage(`Closed chat #${activeChatId}.`);
+      setActiveChatId(null);
+      setChatDetail(null);
+      setCustomerContext(null);
+      setReload(count => count + 1);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSending(false);
     }
   }
 
@@ -148,7 +226,8 @@ export function SupportPage() {
         : <div className="table-wrap">
           <table className="data-table" aria-label="My chats">
             <thead><tr>
-              <th scope="col">Chat</th><th scope="col">Claimed at</th><th scope="col">From</th><th scope="col">Last message</th>
+              <th scope="col">Chat</th><th scope="col">Claimed at</th><th scope="col">From</th>
+              <th scope="col">Last message</th><th scope="col">Action</th>
             </tr></thead>
             <tbody>
               {resource.active.map(chat => <tr key={chat.id}>
@@ -156,24 +235,78 @@ export function SupportPage() {
                 <td>{formatTime(chat.claimedAt)}</td>
                 <ChatFrom chat={chat} />
                 <td className="message-cell">{messagePreview(chat.lastMessage)}</td>
+                <td>
+                  <button
+                    className="small-button"
+                    type="button"
+                    onClick={() => setActiveChatId(chat.id)}
+                    aria-label={`Open chat #${chat.id} with ${chat.from}`}
+                  >
+                    Open
+                  </button>
+                </td>
               </tr>)}
             </tbody>
           </table>
         </div>}
+
+      {activeChatId && chatDetail && (
+        <div className="agent-chat-panel" aria-label={`Chat #${activeChatId}`}>
+          <div className="toolbar">
+            <h2>Chat #{chatDetail.id} — {chatDetail.customer?.name ?? (chatDetail.guestName || 'Guest')}</h2>
+            <button className="small-button" type="button" disabled={sending} onClick={handleCloseChat}>
+              Close chat
+            </button>
+          </div>
+
+          {customerContext && (
+            <div className="agent-context-box">
+              <h3>Customer context</h3>
+              <p>
+                {customerContext.customer
+                  ? `${customerContext.customer.name} (${customerContext.customer.email})`
+                  : 'Guest customer (not signed in)'}
+              </p>
+              {Array.isArray(customerContext.orders) && (
+                <p>Orders: {customerContext.orders.length}</p>
+              )}
+            </div>
+          )}
+
+          <ul className="support-messages">
+            {(chatDetail.messages ?? []).map(msg => (
+              <li key={msg.id} className={msg.senderType === 'agent' ? 'from-agent' : 'from-customer'}>
+                <strong>{msg.senderType === 'agent' ? 'You' : 'Customer'}:</strong>{' '}
+                {msg.body || 'Sent a file'}
+                <small className="id-note"> {formatTime(msg.createdAt)}</small>
+              </li>
+            ))}
+          </ul>
+
+          <form className="support-reply" onSubmit={handleSendReply}>
+            <input
+              type="text"
+              placeholder="Type a reply..."
+              value={replyDraft}
+              onChange={e => setReplyDraft(e.target.value)}
+              disabled={sending}
+            />
+            <button className="small-button" type="submit" disabled={sending || !replyDraft.trim()}>
+              Send
+            </button>
+          </form>
+        </div>
+      )}
     </>;
   }
 
   return <section className="page" aria-labelledby="support-title">
-    <Link className="back-link" to="/">← Back to shop</Link>
-    <div className="catalog-heading">
-      <div>
-        <h1 id="support-title">Support queue</h1>
-        <p>Chats from customers and guests wait here, oldest first. When you claim a chat, it leaves the queue of every other support agent.</p>
-      </div>
+    <div className="page-head">
+      <h1 id="support-title">Support queue</h1>
+      <p className="toolbar-note" role="status">{liveTexts[live]}</p>
     </div>
-    <p className="toolbar-note" role="status">{liveTexts[live]}</p>
-    <p className="save-message" role="status">{message}</p>
-    {error && <p className="account-error" role="alert">{error}</p>}
+    {message && <p className="notice" role="status">{message}</p>}
+    {error && <p className="notice error" role="alert">{error}</p>}
     {content}
   </section>;
 }

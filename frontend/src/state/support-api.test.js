@@ -1,7 +1,15 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { api, failure } from '../test/api-fixture.js';
 import { AUTH_KEY } from './storage.js';
-import { fromServerChat, parseStreamEvent, watchAgentQueue } from './support-api.js';
+import {
+  closeConversation,
+  fromServerChat,
+  loadConversation,
+  loadCustomerContext,
+  parseStreamEvent,
+  sendAgentMessage,
+  watchAgentQueue,
+} from './support-api.js';
 
 test('a chat gets the name of the customer or the guest and its newest message', () => {
   // a waiting chat from the queue: only the newest message is sent
@@ -64,4 +72,53 @@ test('a stream where nothing comes for a long time is closed, so a new one can b
 test('a stream the API refuses gives the message of the API', async () => {
   api.overrides.set('GET /api/support/agent/stream', failure('Insufficient permissions', 403));
   await expect(watchAgentQueue(() => {})).rejects.toMatchObject({ message: 'Insufficient permissions', status: 403 });
+});
+
+
+test('loadConversation requests the conversation by id', async () => {
+  const authorizedRequest = vi.fn().mockResolvedValue({
+    conversation: { id: 12, status: 'active', messages: [] },
+  });
+  const signal = new AbortController().signal;
+
+  const conversation = await loadConversation(authorizedRequest, 12, signal);
+
+  expect(authorizedRequest).toHaveBeenCalledWith('/support/conversations/12', { signal });
+  expect(conversation).toEqual({ id: 12, status: 'active', messages: [] });
+});
+
+test('loadCustomerContext requests the agent context endpoint', async () => {
+  const contextPayload = { customer: { name: 'Demo', email: 'demo@example.test' }, orders: [] };
+  const authorizedRequest = vi.fn().mockResolvedValue(contextPayload);
+  const signal = new AbortController().signal;
+
+  const result = await loadCustomerContext(authorizedRequest, 12, signal);
+
+  expect(authorizedRequest).toHaveBeenCalledWith('/support/agent/conversations/12/context', { signal });
+  expect(result).toEqual(contextPayload);
+});
+
+test('sendAgentMessage posts the message body and returns the created message', async () => {
+  const sent = { id: 99, senderType: 'agent', body: 'Hello!', createdAt: '2026-12-22T12:00:00.000Z' };
+  const authorizedRequest = vi.fn().mockResolvedValue({ message: sent });
+
+  const result = await sendAgentMessage(authorizedRequest, 12, 'Hello!');
+
+  expect(authorizedRequest).toHaveBeenCalledWith('/support/conversations/12/messages', {
+    method: 'POST',
+    body: { body: 'Hello!' },
+  });
+  expect(result).toEqual(sent);
+});
+
+test('closeConversation patches the close endpoint and returns the conversation', async () => {
+  const closed = { id: 12, status: 'closed' };
+  const authorizedRequest = vi.fn().mockResolvedValue({ conversation: closed });
+
+  const result = await closeConversation(authorizedRequest, 12);
+
+  expect(authorizedRequest).toHaveBeenCalledWith('/support/conversations/12/close', {
+    method: 'PATCH',
+  });
+  expect(result).toEqual(closed);
 });

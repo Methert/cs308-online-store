@@ -43,6 +43,30 @@ export async function claimChat(authorizedRequest, id) {
   return fromServerChat(data.conversation);
 }
 
+export async function loadConversation(authorizedRequest, id, signal) {
+  const data = await authorizedRequest(`/support/conversations/${id}`, { signal });
+  return data.conversation;
+}
+
+export async function loadCustomerContext(authorizedRequest, id, signal) {
+  return authorizedRequest(`/support/agent/conversations/${id}/context`, { signal });
+}
+
+export async function sendAgentMessage(authorizedRequest, id, body) {
+  const data = await authorizedRequest(`/support/conversations/${id}/messages`, {
+    method: 'POST',
+    body: { body },
+  });
+  return data.message;
+}
+
+export async function closeConversation(authorizedRequest, id) {
+  const data = await authorizedRequest(`/support/conversations/${id}/close`, {
+    method: 'PATCH',
+  });
+  return data.conversation;
+}
+
 // "Dec 18, 2026, 10:42 AM", for a chat the time matters and not only the day
 export function formatTime(isoDate) {
   return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(isoDate));
