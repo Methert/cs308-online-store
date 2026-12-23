@@ -8,9 +8,10 @@ Every requirement is shown at the Final Demo. Grades are individual, so everyone
 
 1. After the last pull request is merged, on the demo laptop: `git pull` on `dev`, `npm install` in `backend` and `frontend`.
 2. `backend/.env` must have the team's `DATA_ENCRYPTION_KEY` (the same key as everyone else; never in git) and the Mailtrap SMTP settings.
-3. **Tell the team first, then reset the dev database** in `backend`: `npm run db:migrate`, `npm run db:seed`, then `npm run db:encrypt` (it must say 0 users and 0 PDFs left; otherwise run `npm run db:encrypt -- --apply`).
+3. **Tell the team first, then reset the dev database** in `backend`: `npm run db:migrate`, `npm run db:seed -- --fresh-demo`, then `npm run db:encrypt` (it must say 0 users and 0 PDFs left; otherwise run `npm run db:encrypt -- --apply`).
    - The seed puts every card's price and stock back, ends every discount and brings back removed cards. It throws away the changes teammates made while testing, so nobody tests on dev after this.
-   - It also resets the demo accounts and adds the demo data below if it is missing.
+   - It also resets the demo accounts. `--fresh-demo` replaces the demo orders and chats below with new ones dated from today: the older ones are past the 30-day return window or were used while testing. Nothing is deleted; the old orders stay in the history and the old chats are closed.
+   - Run it on the demo laptop: invoice PDFs and chat photos are files on that computer, not in the database.
 4. Start both servers: `npm --prefix backend run dev` and `npm --prefix frontend run dev`; open http://127.0.0.1:8765.
 5. Three browser windows: a normal one for the customer, a private one for staff and a second private one for the guest chat.
 6. Open the Mailtrap inbox in a tab (invoice, return decision and discount emails arrive there).
@@ -38,7 +39,7 @@ Support chat:
 - a guest called Misty waiting in the queue ("Do you ship to Izmir?");
 - a chat the support agent has claimed with the demo customer, with a photo of a bent card corner.
 
-Order numbers depend on the database, so the script refers to orders by state.
+Order numbers depend on the database, so the script refers to orders by state. Older orders from testing are further down the list.
 
 ## Run-through
 
@@ -90,7 +91,7 @@ Order numbers depend on the database, so the script refers to orders by state.
 - Profile page: name, email, tax ID, home address.
 - Wish list: add a card (used again in block 7).
 - Cancel the processing order; the stock comes back.
-- My invoices: open and download an invoice PDF.
+- My orders: the invoice number is on the order; download its PDF.
 
 ### 7. Sales manager (Emir, Berat): requirement 11
 
@@ -119,10 +120,15 @@ Order numbers depend on the database, so the script refers to orders by state.
 - `npm run test:load`: customers order while the product manager moves shipments and the sales manager changes discounts; stock, prices and statuses stay consistent. It found a deadlock between parallel orders, which was fixed (`backend/README.md`, "Load test").
 - CI runs the backend, frontend and database tests on every pull request.
 
-## Not ready yet (15 December)
+## Not ready yet (23 December)
 
-These are in the Sprint 5 Review backlog; the blocks above assume they are merged:
+The blocks above assume these are merged. Remove a line when its fix is on `dev`:
 
-- Block 9: sending and opening files in the chat widget (Can), and the support agent page with queue, claiming and customer context (Emir).
-- Block 6: the invoice button in My orders (Yavuz).
 - Block 3: retrying an invoice email that failed (Kerem).
+- Block 4: the shipment status and distributor in My orders (Ahmet, pull request open).
+- Block 8: the price paid per card on the returns screen (#90, Berat); one failed email stops the other sales managers' emails (#56, Kerem).
+- Block 9, support chat:
+  - the agent sees the customer's profile, bag and orders; today a signed-in customer is shown as a guest (Can), and the wish list is missing (Berat);
+  - the agent opens and sends files (Can, after #96 from Berat);
+  - a signed-in customer opens files in the widget (Yavuz);
+  - styles for the agent's chat panel (Emir).
