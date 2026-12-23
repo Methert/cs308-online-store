@@ -77,7 +77,7 @@ The demo customer gets four orders, each with a payment and an invoice, so every
 | `SEED-3`       | in_transit | 3 days ago  | an open row on the delivery list                         |
 | `SEED-4`       | processing | 1 day ago   | cancelling an order                                      |
 
-They use the first five in-stock cards by stock code and do not lower stock. Running the seed again skips orders that already exist. Each demo invoice gets its PDF in `public/invoices`, made like a real one; that folder is not in git, so on another machine the seed writes the missing PDFs again. Every order also gets one shipment per distributor. The code is in `prisma/seed-orders.js`.
+They use the first five in-stock cards by stock code and do not lower stock. Running the seed again skips orders that already exist. Each demo invoice gets its PDF in `public/invoices`, made like a real one; that folder is not in git, so on another machine the seed writes the missing PDFs again. The orders get older and are used up while testing, so before a demo run `npm run db:seed -- --fresh-demo`: it puts the old demo orders aside (they stay in the order history), closes the old demo chats and adds a new set dated from today. Every order also gets one shipment per distributor. The code is in `prisma/seed-orders.js`.
 
 ### Sample reviews (also `npm run db:seed`)
 

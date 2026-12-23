@@ -2,6 +2,8 @@
 // Registration only creates customers, so the manager and support accounts come from here.
 // Running it again is safe (upsert): it does not break an existing account, it resets its
 // password.
+// npm run db:seed -- --fresh-demo also replaces the demo orders and chats with new ones, for the day
+// before a demo (see prisma/seed-final-demo.js).
 // WARNING: These passwords are for development and demos only.
 require('dotenv').config();
 
@@ -10,7 +12,7 @@ const { createPrismaClient } = require('../src/db/prisma');
 const { seedCatalog } = require('./seed-catalog');
 const { seedDemoOrders } = require('./seed-orders');
 const { seedSampleReviews } = require('./seed-reviews');
-const { seedFinalDemo } = require('./seed-final-demo');
+const { seedFinalDemo, retireDemoData } = require('./seed-final-demo');
 // Tax ID and home address are stored encrypted, like the API does (requirement 17).
 const { encryptUserData, decryptUser } = require('../src/utils/dataCrypto');
 
@@ -71,6 +73,10 @@ async function main() {
     const customer = decryptUser(
       await prisma.user.findUnique({ where: { email: DEMO_USERS[0].email } }),
     );
+    if (process.argv.includes('--fresh-demo')) {
+      const old = await retireDemoData(prisma, { customer });
+      console.log(`  ✓ old demo data    ${old.orders} orders put aside, ${old.chats} chats closed`);
+    }
     const orders = await seedDemoOrders(prisma, { customer });
     console.log(
       `  ✓ demo orders      ${orders.created} added, ${orders.total - orders.created} already there, ${orders.pdfs} invoice PDFs written`,
