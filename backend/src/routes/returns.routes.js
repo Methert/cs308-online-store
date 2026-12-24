@@ -17,11 +17,14 @@ function createReturnsRouter({ prisma, authenticate, requireRole }) {
   const returnService = prisma ? createReturnService({ prisma }) : null;
 
   // GET /api/returns
+  // unit_price: the price paid per card after the discount, so the screen can show that
+  // refund_amount = unit_price × quantity (req. 16). reviewed_at: when it was decided (null while
+  // still requested).
   router.get('/', async (req, res) => {
     const rows = await prisma.$queryRaw`
       SELECT rr.id, rr.order_item_id, rr.user_id, rr.quantity,
-             rr.refund_amount, rr.status, rr.reason, rr.created_at,
-             oi.product_id, oi.order_id,
+             rr.refund_amount, rr.status, rr.reason, rr.created_at, rr.reviewed_at,
+             oi.product_id, oi.order_id, oi.unit_price,
              u.name  AS customer_name,
              u.email AS customer_email
       FROM   return_requests rr
