@@ -1,6 +1,9 @@
 const crypto = require('crypto');
 const { AppError } = require('../utils/AppError');
 const { ROLES } = require('../constants/roles');
+// Every conversation and message leaves the service in the API's shape: files with their url,
+// without the disk path or the guest's token (issue #96).
+const { toConversationView, toMessageView } = require('./supportAttachment.service');
 
 function createSupportService({ supportRepository, supportHub }) {
   function assertParticipantAccess(conversation, { user, guestToken }) {
@@ -50,11 +53,11 @@ function createSupportService({ supportRepository, supportHub }) {
           body: initialMessage,
         });
         conversation = await supportRepository.findConversationById(conversation.id);
-        supportHub.publishConversationEvent(conversation.id, 'message', msg);
+        supportHub.publishConversationEvent(conversation.id, 'message', toMessageView(msg));
         supportHub.publishQueueEvent('queue_updated', { conversationId: conversation.id });
       }
 
-      return { conversation, guestToken: resolvedGuestToken };
+      return { conversation: toConversationView(conversation), guestToken: resolvedGuestToken };
     },
 
     async getConversation({ conversationId, user, guestToken }) {
@@ -69,7 +72,7 @@ function createSupportService({ supportRepository, supportHub }) {
           ? await supportRepository.getCustomerContext(conversation.customerId)
           : null;
 
-      return { conversation, customerContext };
+      return { conversation: toConversationView(conversation), customerContext };
     },
 
     async listAgentQueue({ agentId }) {
@@ -77,7 +80,7 @@ function createSupportService({ supportRepository, supportHub }) {
         supportRepository.listWaitingQueue(),
         supportRepository.listAgentActive(agentId),
       ]);
-      return { waiting, active };
+      return { waiting: waiting.map(toConversationView), active: active.map(toConversationView) };
     },
 
     async claimConversation({ conversationId, agentId }) {
@@ -105,7 +108,7 @@ function createSupportService({ supportRepository, supportHub }) {
         ? await supportRepository.getCustomerContext(claimed.customerId)
         : null;
 
-      return { conversation: claimed, customerContext };
+      return { conversation: toConversationView(claimed), customerContext };
     },
 
     async getCustomerContext({ conversationId }) {
@@ -135,12 +138,14 @@ function createSupportService({ supportRepository, supportHub }) {
       }
 
       const senderType = actorRole === 'agent' ? 'agent' : 'customer';
-      const message = await supportRepository.createMessage({
-        conversationId,
-        senderType,
-        senderId: user?.id ?? null,
-        body,
-      });
+      const message = toMessageView(
+        await supportRepository.createMessage({
+          conversationId,
+          senderType,
+          senderId: user?.id ?? null,
+          body,
+        }),
+      );
 
       supportHub.publishConversationEvent(conversationId, 'message', message);
       supportHub.publishQueueEvent('queue_updated', { conversationId });
@@ -155,13 +160,13 @@ function createSupportService({ supportRepository, supportHub }) {
       }
       assertParticipantAccess(conversation, { user, guestToken });
       if (conversation.status === 'closed') {
-        return conversation;
+        return toConversationView(conversation);
       }
 
       const closed = await supportRepository.closeConversation(conversationId);
       supportHub.publishConversationEvent(conversationId, 'closed', { conversationId });
       supportHub.publishQueueEvent('queue_closed', { conversationId });
-      return closed;
+      return toConversationView(closed);
     },
   };
 }

@@ -103,6 +103,7 @@ function createInMemorySupportRepository() {
           profile: { id: customerId, name: `Customer ${customerId}`, email: `c${customerId}@pokeshop.test`, homeAddress: 'Pallet Town' },
           cart: [],
           orders: [],
+          wishlist: [],
         }
       );
     },

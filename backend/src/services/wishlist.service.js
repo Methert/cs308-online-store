@@ -35,4 +35,5 @@ function createWishlistService({ wishlistRepository, productRepository }) {
   };
 }
 
-module.exports = { createWishlistService };
+// toWishListItem is also used for the customer info the support agent sees (support.repository).
+module.exports = { createWishlistService, toWishListItem };
