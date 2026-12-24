@@ -27,21 +27,19 @@ Weight is the feature's share of the demo presentation grade. Progress Demo feat
 | [x] | 17 | Security: roles kept separate; passwords, credit card data, invoices and user accounts hashed in storage | 2% | |
 | [x] | 18 | Stable operation and concurrent use by multiple users and roles | 3% | |
 
-### Open items (23 December 2026)
+### Open items (24 December 2026)
 
 Ticked rows have their pages, API and database rules on `dev`. What is left, with its owner:
 
-- **3:** My orders shows each card's own shipment status and distributor once the pull request from `ahmet/orders/bugfix/shipment-status-in-my-orders` is merged.
 - **4:** an invoice email that fails is not retried yet (Kerem). `GET /api/orders/:id/invoice/pdf` sends the encrypted file instead of a readable PDF (Kerem); `GET /api/invoices/:id/pdf` works. Customers download their invoices from My orders (#89).
 - **6:** judged at the demo. The polish pass and the mobile layout are merged (#89); a walk-through of every customer page is left (Yavuz).
 - **8:** the staff pages share one navigation and the same tables and buttons. The chat panel on the support page has no styles yet, and the staff walk-through is left (Emir).
 - **13:** guests and signed-in customers chat from any page and send files (#94); the agent has a live queue, claiming, replies and closing (#92, #95). Still open:
-  - the agent sees signed-in customers as guests, because the page reads the wrong fields of the context answer, and the orders and bag are not listed (Can);
-  - the context has no wish list (Berat);
-  - the agent cannot open or send files (Can), and the chat history lacks the file address (#96, Berat);
+  - the agent sees signed-in customers as guests, because the page reads the wrong fields of the context answer, and the orders, bag and wish list are not listed (Can). The API sends all of them (#100);
+  - the agent cannot open or send files (Can). The chat history now has the file addresses (#100);
   - signed-in customers cannot open files in the widget, because the request has no sign-in token (Yavuz);
   - the end-to-end test with a guest, a customer and an agent (Can).
-- **16:** the returns screen has a "Paid per card" column, but the API does not send the price yet (#90, Berat). When one sales manager's email fails, the others are not notified (#56, Kerem).
+- **16:** the returns screen shows the price paid per card (#100). Still open: when one sales manager's email fails, the others are not notified (#56, Kerem).
 - **17:** passwords use bcrypt, card numbers are kept only as the last four digits and an HMAC, and customer tax IDs, home addresses, invoice PDFs and chat files are encrypted at rest (AES-256-GCM, `DATA_ENCRYPTION_KEY`). Checked on the dev database on 23 December: no plain tax ID or address is left. The delivery address on an order is not encrypted.
 - **18:** the last-card race (`npm run test:concurrency`) and a load test with customers, product manager and sales manager at once (`npm run test:load`) pass on PostgreSQL; results are in `backend/README.md`.
 

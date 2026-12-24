@@ -120,15 +120,14 @@ Order numbers depend on the database, so the script refers to orders by state. O
 - `npm run test:load`: customers order while the product manager moves shipments and the sales manager changes discounts; stock, prices and statuses stay consistent. It found a deadlock between parallel orders, which was fixed (`backend/README.md`, "Load test").
 - CI runs the backend, frontend and database tests on every pull request.
 
-## Not ready yet (23 December)
+## Not ready yet (24 December)
 
 The blocks above assume these are merged. Remove a line when its fix is on `dev`:
 
 - Block 3: retrying an invoice email that failed (Kerem).
-- Block 4: the shipment status and distributor in My orders (Ahmet, pull request open).
-- Block 8: the price paid per card on the returns screen (#90, Berat); one failed email stops the other sales managers' emails (#56, Kerem).
+- Block 8: one failed email stops the other sales managers' emails (#56, Kerem).
 - Block 9, support chat:
-  - the agent sees the customer's profile, bag and orders; today a signed-in customer is shown as a guest (Can), and the wish list is missing (Berat);
-  - the agent opens and sends files (Can, after #96 from Berat);
+  - the agent sees the customer's profile, bag, orders and wish list; today a signed-in customer is shown as a guest (Can; the API is ready);
+  - the agent opens and sends files (Can; the API is ready);
   - a signed-in customer opens files in the widget (Yavuz);
   - styles for the agent's chat panel (Emir).
