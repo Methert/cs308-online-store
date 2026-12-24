@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { AppError } = require('../utils/AppError');
 const { ROLES } = require('../constants/roles');
+const { toMessageView } = require('./supportAttachment.service');
 
 function createSupportService({ supportRepository, supportHub }) {
   function assertParticipantAccess(conversation, { user, guestToken }) {
@@ -50,11 +51,11 @@ function createSupportService({ supportRepository, supportHub }) {
           body: initialMessage,
         });
         conversation = await supportRepository.findConversationById(conversation.id);
-        supportHub.publishConversationEvent(conversation.id, 'message', msg);
+        supportHub.publishConversationEvent(conversation.id, 'message', toMessageView(msg));
         supportHub.publishQueueEvent('queue_updated', { conversationId: conversation.id });
       }
 
-      return { conversation, guestToken: resolvedGuestToken };
+      return { conversation: toConversationView(conversation), guestToken: resolvedGuestToken };
     },
 
     async getConversation({ conversationId, user, guestToken }) {
@@ -69,7 +70,7 @@ function createSupportService({ supportRepository, supportHub }) {
           ? await supportRepository.getCustomerContext(conversation.customerId)
           : null;
 
-      return { conversation, customerContext };
+      return { conversation: toConversationView(conversation), customerContext };
     },
 
     async listAgentQueue({ agentId }) {
@@ -105,7 +106,7 @@ function createSupportService({ supportRepository, supportHub }) {
         ? await supportRepository.getCustomerContext(claimed.customerId)
         : null;
 
-      return { conversation: claimed, customerContext };
+      return { conversation: toConversationView(claimed), customerContext };
     },
 
     async getCustomerContext({ conversationId }) {
@@ -142,10 +143,10 @@ function createSupportService({ supportRepository, supportHub }) {
         body,
       });
 
-      supportHub.publishConversationEvent(conversationId, 'message', message);
+      const view = toMessageView(message);
+      supportHub.publishConversationEvent(conversationId, 'message', view);
       supportHub.publishQueueEvent('queue_updated', { conversationId });
-
-      return message;
+      return view;
     },
 
     async closeConversation({ conversationId, user, guestToken }) {
@@ -155,15 +156,22 @@ function createSupportService({ supportRepository, supportHub }) {
       }
       assertParticipantAccess(conversation, { user, guestToken });
       if (conversation.status === 'closed') {
-        return conversation;
+        return toConversationView(conversation);
       }
-
       const closed = await supportRepository.closeConversation(conversationId);
       supportHub.publishConversationEvent(conversationId, 'closed', { conversationId });
       supportHub.publishQueueEvent('queue_closed', { conversationId });
-      return closed;
+      return toConversationView(closed);
     },
   };
+
+  function toConversationView(conversation) {
+    if (!conversation) return conversation;
+    return {
+      ...conversation,
+      messages: (conversation.messages ?? []).map(toMessageView),
+    };
+  }
 }
 
 module.exports = { createSupportService };

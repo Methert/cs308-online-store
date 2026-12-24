@@ -171,7 +171,9 @@ function createSupportAttachmentService({
 module.exports = {
   createSupportAttachmentService,
   toAttachmentView,
+  toMessageView,
   cleanFileName,
   MAX_ATTACHMENT_BYTES,
+  ATTACHMENT_DIR,
   ATTACHMENT_DIR,
 };
