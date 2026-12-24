@@ -112,6 +112,38 @@ describe('GET /api/returns – listing', () => {
     expect(res.body.data.returns).toHaveLength(1);
     expect(res.body.data.returns[0].id).toBe(1);
   });
+
+  test('asks for the price paid per card and the decision time (issue #90)', async () => {
+    const fake = buildFakePrisma();
+    const { app, tokenService } = createTestAppWithPrisma(fake);
+    await request(app)
+      .get('/api/returns')
+      .set('Authorization', smToken(tokenService));
+    const [strings] = fake.$queryRaw.mock.calls[0];
+    const sql = strings.join('?').toLowerCase();
+    expect(sql).toContain('oi.unit_price');
+    expect(sql).toContain('rr.reviewed_at');
+  });
+
+  test('sends both fields to the sales manager', async () => {
+    const decided = {
+      ...PENDING_ROW,
+      status:      'approved',
+      unit_price:  '50.00',
+      reviewed_at: new Date('2026-12-20T10:00:00.000Z'),
+    };
+    const fake = buildFakePrisma({ queryRawRows: [decided] });
+    const { app, tokenService } = createTestAppWithPrisma(fake);
+    const res = await request(app)
+      .get('/api/returns')
+      .set('Authorization', smToken(tokenService));
+    expect(res.body.data.returns[0]).toMatchObject({
+      refund_amount: '100.00',
+      quantity:      2,
+      unit_price:    '50.00',
+      reviewed_at:   '2026-12-20T10:00:00.000Z',
+    });
+  });
 });
 
 // ---------- PATCH /api/returns/:id – validation ------------------------------

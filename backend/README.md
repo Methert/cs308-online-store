@@ -542,6 +542,8 @@ Requirement 16. The refund of a return request is `order_items.unit_price × qua
 
 When the sales manager approves a return (`PATCH /api/returns/:id` with `{ "action": "approve" }`), the cards go back in stock **once**: the status change only happens while the request is still `requested`, inside the same transaction as the stock update. A second approval, or two approvals at the same moment, gives `409` and adds nothing. A rejected request never adds stock. Tested in `tests/refunds.test.js`.
 
+The sales manager's list (`GET /api/returns`) sends, for each request, `unit_price` (the price paid per card after the discount) next to `quantity` and `refund_amount`, so the screen can show refund = `unit_price` × `quantity`, and `reviewed_at` (when it was approved or rejected; `null` while still `requested`). Like the other money columns, `unit_price` and `refund_amount` come as text (for example `"80"` or `"16.99"`); use `Number(...)` before calculating.
+
 ## Wish list API (customer)
 
 Requirement 14. Only customers have a wish list; staff get `403`.
@@ -727,7 +729,20 @@ Answer `201`, the new message (it also goes out live on the chat's event stream 
 }
 ```
 
-The chat history (`GET /api/support/conversations/:id`) lists the same files under each message's `attachments`; open one with `/api/support/attachments/{id}`. That request needs the same token, so the frontend loads it with `fetch` and shows the blob (like the invoice PDF).
+The chat history (`GET /api/support/conversations/:id`) lists the same files under each message's `attachments`, in the same shape with the `url` (issue #96). So do all other answers that contain a conversation: starting or resuming a chat (`POST /api/support/conversations`), closing it, the agent's queue and the agent's claim. Open a file with its `url`. That request needs the same token, so the frontend loads it with `fetch` and shows the blob (like the invoice PDF).
+
+No answer contains the file's place on the disk (`storagePath`), and no conversation contains the guest's token: the guest gets `guestToken` once, next to the conversation, when the chat starts, and the support agent never sees it.
+
+### What the support agent sees about the customer
+
+`GET /api/support/agent/conversations/:id/context` (and the claim answer) sends the signed-in customer's info; a guest chat gives `null`:
+
+| Field      | What                                                                                         |
+| ---------- | -------------------------------------------------------------------------------------------- |
+| `profile`  | `id`, `name`, `email`, `homeAddress` (decrypted)                                             |
+| `cart`     | The bag: lines with `quantity` and `product` (`id`, `name`, `price`)                         |
+| `orders`   | The last 10 orders, newest first, with their items                                           |
+| `wishlist` | The wish list, exactly like `GET /api/wishlist`: `productId`, `addedAt`, `product` (no cost) |
 
 **Checks on the server:**
 

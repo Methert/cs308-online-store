@@ -1,6 +1,10 @@
 const { decryptUser } = require('../utils/dataCrypto');
+const { createWishlistRepository } = require('./wishlist.repository');
+const { toWishListItem } = require('../services/wishlist.service');
 
 function createSupportRepository(prisma) {
+  const wishlistRepository = createWishlistRepository(prisma);
+
   const conversationInclude = {
     customer: { select: { id: true, name: true, email: true } },
     agent: { select: { id: true, name: true } },
@@ -93,7 +97,7 @@ function createSupportRepository(prisma) {
     },
 
     async getCustomerContext(customerId) {
-      const [storedProfile, cart, orders] = await Promise.all([
+      const [storedProfile, cart, orders, wishlist] = await Promise.all([
         prisma.user.findUnique({
           where: { id: customerId },
           select: { id: true, name: true, email: true, homeAddress: true },
@@ -116,6 +120,8 @@ function createSupportRepository(prisma) {
           orderBy: { createdAt: 'desc' },
           take: 10,
         }),
+        // The customer's wish list, the same query as GET /api/wishlist.
+        wishlistRepository.list(customerId),
       ]);
 
       return {
@@ -123,6 +129,9 @@ function createSupportRepository(prisma) {
         profile: decryptUser(storedProfile),
         cart: cart?.items ?? [],
         orders,
+        // Exactly what the customer sees on their wish list page (newest first, removed cards
+        // left out, the cost never included).
+        wishlist: wishlist.map(toWishListItem),
       };
     },
   };

@@ -103,6 +103,34 @@ function createFakeShopPrisma() {
           },
         ];
       }
+      // The sales manager's list (GET /api/returns). Like the database, a row only has the
+      // columns the SELECT asks for, so a test notices a column the route forgot.
+      if (sql.includes('FROM return_requests rr') && sql.includes('ORDER BY rr.created_at DESC')) {
+        return [...db.returnRequests].reverse().map((row) => {
+          const item = db.orderItems.find((i) => i.id === row.orderItemId);
+          const user = db.users.get(row.userId);
+          const columns = {
+            'rr.id': ['id', row.id],
+            'rr.order_item_id': ['order_item_id', row.orderItemId],
+            'rr.user_id': ['user_id', row.userId],
+            'rr.quantity': ['quantity', row.quantity],
+            'rr.refund_amount': ['refund_amount', row.refundAmount.toFixed(2)],
+            'rr.status': ['status', row.status],
+            'rr.reason': ['reason', row.reason ?? null],
+            'rr.created_at': ['created_at', row.createdAt],
+            'rr.reviewed_at': ['reviewed_at', row.reviewedAt],
+            'oi.product_id': ['product_id', item.productId],
+            'oi.order_id': ['order_id', item.orderId],
+            'oi.unit_price': ['unit_price', item.unitPrice.toFixed(2)],
+            'AS customer_name': ['customer_name', user.name],
+            'AS customer_email': ['customer_email', user.email],
+          };
+          const selected = Object.entries(columns).filter(([source]) =>
+            new RegExp(`${source.replace('.', '\\.')}\\b`).test(sql),
+          );
+          return Object.fromEntries(selected.map(([, pair]) => pair));
+        });
+      }
       throw new Error(`fakeShopPrisma does not know this SQL: ${sql}`);
     },
 
@@ -193,6 +221,9 @@ function createFakeShopPrisma() {
         const row = {
           id: newId(),
           status: 'requested',
+          reviewedBy: null,
+          reviewedAt: null,
+          createdAt: new Date(),
           ...data,
           refundAmount: money(data.refundAmount),
         };

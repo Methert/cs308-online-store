@@ -34,8 +34,21 @@ function toAttachmentView(attachment) {
   };
 }
 
+// A message with its files as toAttachmentView. A message read without its files (the queue's
+// last-message preview) is left as it is.
 function toMessageView(message) {
-  return { ...message, attachments: (message.attachments ?? []).map(toAttachmentView) };
+  if (!message || !Array.isArray(message.attachments)) return message;
+  return { ...message, attachments: message.attachments.map(toAttachmentView) };
+}
+
+// A conversation as the API sends it (issue #96): every message's files get their url and lose
+// the disk path, like the upload answer. The guest's secret token is left out too: the guest
+// gets it once, next to the conversation, when the chat starts.
+function toConversationView(conversation) {
+  if (!conversation) return conversation;
+  const { guestToken: _secret, ...view } = conversation;
+  if (Array.isArray(view.messages)) view.messages = view.messages.map(toMessageView);
+  return view;
 }
 
 // "../../secret.txt" -> "secret.txt"; control characters and quotes are removed so the name is
@@ -171,6 +184,8 @@ function createSupportAttachmentService({
 module.exports = {
   createSupportAttachmentService,
   toAttachmentView,
+  toMessageView,
+  toConversationView,
   cleanFileName,
   MAX_ATTACHMENT_BYTES,
   ATTACHMENT_DIR,

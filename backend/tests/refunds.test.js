@@ -165,6 +165,44 @@ describe('the refund is the price the customer paid', () => {
   });
 });
 
+describe("the sales manager's returns list (issue #90)", () => {
+  const listReturns = ({ app, salesManager }) =>
+    request(app).get('/api/returns').set('Authorization', salesManager);
+
+  test("shows the price paid per card next to the refund, not today's price", async () => {
+    const ctx = setup({ price: 100, discountPercent: 20 });
+    const order = await buyAndDeliver(ctx, 2);
+    changeTheCardToday(ctx.prisma, { price: 120, discountPercent: 50 });
+    await askReturn(ctx, order.id);
+
+    const res = await listReturns(ctx);
+
+    expect(res.status).toBe(200);
+    const [row] = res.body.data.returns;
+    expect(row).toMatchObject({
+      quantity: 2,
+      unit_price: '80.00', // paid 100 with 20% off
+      refund_amount: '160.00', // = unit_price x quantity
+      status: 'requested',
+      reviewed_at: null, // not decided yet
+    });
+    expect(Number(row.unit_price) * row.quantity).toBe(Number(row.refund_amount));
+  });
+
+  test('shows when the request was decided', async () => {
+    const ctx = setup();
+    const order = await buyAndDeliver(ctx, 1);
+    const ask = await askReturn(ctx, order.id);
+    const before = Date.now();
+
+    await decide(ctx, ask.body.data.returnRequests[0].id, 'approve');
+    const [row] = (await listReturns(ctx)).body.data.returns;
+
+    expect(row.status).toBe('approved');
+    expect(new Date(row.reviewed_at).getTime()).toBeGreaterThanOrEqual(before);
+  });
+});
+
 describe('the stock comes back exactly once', () => {
   test('approving puts the returned cards back in stock', async () => {
     const ctx = setup({ stockQuantity: 5 });
