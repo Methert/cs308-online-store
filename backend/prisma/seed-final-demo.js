@@ -6,6 +6,9 @@
 //   a chat the support agent has claimed, with a photo the customer sent (requirement 13)
 // Running it again changes nothing that already exists: orders are found by their payment's bank
 // reference, chats by their first message.
+//
+// The demo orders get older and get used while testing (after 30 days nothing can be returned any
+// more). retireDemoData puts them aside so the seed makes a new set:  npm run db:seed -- --fresh-demo
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -14,6 +17,9 @@ const { createDemoOrder, ensureInvoicePdf } = require('./seed-orders');
 const { ATTACHMENT_DIR } = require('../src/services/supportAttachment.service');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+// SEED-1 to SEED-4 come from seed-orders.js, SEED-5 and SEED-6 from this file.
+const DEMO_ORDER_KEYS = ['SEED-1', 'SEED-2', 'SEED-3', 'SEED-4', 'SEED-5', 'SEED-6'];
 
 const WAITING_CHAT = {
   guestName: 'Misty',
@@ -195,8 +201,13 @@ async function seedWaitingChat(prisma, now) {
 }
 
 async function seedClaimedChat(prisma, { customer, agent, now, attachmentDir }) {
+  // A closed demo chat cannot be shown any more, so it does not count.
   const exists = await prisma.supportMessage.findFirst({
-    where: { body: CLAIMED_CHAT.first, senderId: customer.id },
+    where: {
+      body: CLAIMED_CHAT.first,
+      senderId: customer.id,
+      conversation: { status: { not: 'closed' } },
+    },
   });
   if (exists) return false;
 
@@ -247,6 +258,44 @@ async function seedClaimedChat(prisma, { customer, agent, now, attachmentDir }) 
   return true;
 }
 
+// Puts the demo orders and chats of an earlier seed aside, so the next steps create new ones with
+// today's dates. Nothing is deleted: the orders stay in the order history under another bank
+// reference, and the demo customer's and Misty's open chats are closed.
+async function retireDemoData(prisma, { customer, now = new Date() }) {
+  return prisma.$transaction(async (tx) => {
+    const payments = await tx.payment.findMany({
+      where: { bankReference: { in: DEMO_ORDER_KEYS } },
+      select: { id: true, orderId: true, bankReference: true },
+    });
+    for (const payment of payments) {
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: { bankReference: `${payment.bankReference}-old-${payment.orderId}` },
+      });
+    }
+
+    const guestChats = await tx.supportConversation.findMany({
+      where: { guestToken: WAITING_CHAT.guestToken },
+      select: { id: true },
+    });
+    for (const chat of guestChats) {
+      await tx.supportConversation.update({
+        where: { id: chat.id },
+        data: { guestToken: `${WAITING_CHAT.guestToken}-old-${chat.id}` },
+      });
+    }
+    // A customer has one open chat at a time, so any other open one makes room too.
+    const closed = await tx.supportConversation.updateMany({
+      where: {
+        status: { not: 'closed' },
+        OR: [{ customerId: customer.id }, { id: { in: guestChats.map((chat) => chat.id) } }],
+      },
+      data: { status: 'closed', closedAt: now },
+    });
+    return { orders: payments.length, chats: closed.count };
+  });
+}
+
 /**
  * @param {object} prisma
  * @param {object} options
@@ -268,4 +317,4 @@ async function seedFinalDemo(
   return result;
 }
 
-module.exports = { seedFinalDemo, demoPng, WAITING_CHAT, CLAIMED_CHAT };
+module.exports = { seedFinalDemo, retireDemoData, demoPng, WAITING_CHAT, CLAIMED_CHAT };
