@@ -57,6 +57,9 @@ export function SupportPage() {
   const messageList = useRef(null);
   const isAgent = user?.role === 'support_agent';
   const messageCount = chatDetail?.messages?.length ?? 0;
+  // the chat cannot be changed while a claim, a reply or a close is on its way
+  const busy = sending || claiming !== null;
+  const isClosed = chatDetail?.status === 'closed';
 
   useEffect(() => {
     if (!isAgent || authStatus !== 'ready') return;
@@ -131,6 +134,20 @@ export function SupportPage() {
     if (messageList.current) messageList.current.scrollTop = messageList.current.scrollHeight;
   }, [chatDetail?.id, messageCount, resource.status]);
 
+  // Opens a chat in the panel, null hides the panel. The old chat and the unsent reply are cleared
+  // right away, so a reply can never go to another chat than the one on the screen.
+  function showChat(id) {
+    if (id !== activeChatId) {
+      setActiveChatId(id);
+      setChatDetail(null);
+      setCustomerContext(null);
+      setReplyDraft('');
+    }
+    setError('');
+    // also loads the same chat again when it could not be loaded the first time
+    setReload(count => count + 1);
+  }
+
   // a claimed chat leaves the queue of every other support agent
   async function claim(chat) {
     setClaiming(chat.id);
@@ -139,7 +156,7 @@ export function SupportPage() {
     try {
       const claimed = await claimChat(authorizedRequest, chat.id);
       setMessage(`You claimed chat #${claimed.id} with ${claimed.from}. It is now in My chats.`);
-      setActiveChatId(claimed.id);
+      showChat(claimed.id);
     } catch (err) {
       // 409 means another agent was faster (or the chat was closed), the next load takes it off the list
       setError(`Chat #${chat.id}: ${err.message}`);
@@ -153,14 +170,14 @@ export function SupportPage() {
   async function handleSendReply(event) {
     event.preventDefault();
     const body = replyDraft.trim();
-    if (!body || !activeChatId || sending) return;
+    if (!body || !activeChatId || busy) return;
     setSending(true);
     setError('');
     try {
       const sent = await sendAgentMessage(authorizedRequest, activeChatId, body);
       setReplyDraft('');
       setChatDetail(current =>
-        current
+        current?.id === activeChatId
           ? {
               ...current,
               messages: current.messages.some(m => m.id === sent.id)
@@ -172,22 +189,21 @@ export function SupportPage() {
       setReload(count => count + 1);
     } catch (err) {
       setError(err.message);
+      // 409 means the customer ended the chat, load it again to show that it is closed
+      if (err.status === 409) setReload(count => count + 1);
     } finally {
       setSending(false);
     }
   }
 
   async function handleCloseChat() {
-    if (!activeChatId || sending) return;
+    if (!activeChatId || busy) return;
     setSending(true);
     setError('');
     try {
       await closeConversation(authorizedRequest, activeChatId);
       setMessage(`Closed chat #${activeChatId}.`);
-      setActiveChatId(null);
-      setChatDetail(null);
-      setCustomerContext(null);
-      setReload(count => count + 1);
+      showChat(null);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -229,7 +245,7 @@ export function SupportPage() {
                 <td>{formatTime(chat.startedAt)}</td>
                 <ChatFrom chat={chat} />
                 <td className="message-cell">{messagePreview(chat.lastMessage)}</td>
-                <td><button className="small-button" type="button" disabled={claiming === chat.id} onClick={() => claim(chat)}
+                <td><button className="small-button" type="button" disabled={busy} onClick={() => claim(chat)}
                   aria-label={`Claim chat #${chat.id} with ${chat.from}`}>Claim</button></td>
               </tr>)}
             </tbody>
@@ -255,7 +271,8 @@ export function SupportPage() {
                   <button
                     className="small-button"
                     type="button"
-                    onClick={() => setActiveChatId(chat.id)}
+                    disabled={busy}
+                    onClick={() => showChat(chat.id)}
                     aria-label={`Open chat #${chat.id} with ${chat.from}`}
                   >
                     Open
@@ -266,13 +283,14 @@ export function SupportPage() {
           </table>
         </div>}
 
+      {activeChatId && !chatDetail && !error && <Loading>Loading chat...</Loading>}
       {activeChatId && chatDetail && (
         <section className="panel agent-chat-panel" ref={chatPanel} aria-label={`Chat #${activeChatId}`}>
           <div className="agent-chat-top">
             <h2>Chat #{chatDetail.id} — {chatName}</h2>
-            <button className="small-button" type="button" disabled={sending} onClick={handleCloseChat}>
-              Close chat
-            </button>
+            {isClosed
+              ? <button className="small-button" type="button" onClick={() => showChat(null)}>Hide chat</button>
+              : <button className="small-button" type="button" disabled={busy} onClick={handleCloseChat}>Close chat</button>}
           </div>
 
           <div className="agent-chat-layout">
@@ -287,7 +305,7 @@ export function SupportPage() {
                 ))}
               </ul>
 
-              <form className="agent-reply" onSubmit={handleSendReply}>
+              {isClosed ? <p className="agent-chat-closed" role="status">This chat is closed.</p> : <form className="agent-reply" onSubmit={handleSendReply}>
                 <input
                   type="text"
                   aria-label="Reply"
@@ -296,10 +314,10 @@ export function SupportPage() {
                   onChange={e => setReplyDraft(e.target.value)}
                   disabled={sending}
                 />
-                <button className="add" type="submit" disabled={sending || !replyDraft.trim()}>
+                <button className="add" type="submit" disabled={busy || !replyDraft.trim()}>
                   Send
                 </button>
-              </form>
+              </form>}
             </div>
 
             {customerContext && (
