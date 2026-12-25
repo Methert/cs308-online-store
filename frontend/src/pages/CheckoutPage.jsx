@@ -49,7 +49,7 @@ export function CheckoutPage() {
     if (name === 'cardNumber') value = formatCardNumber(value);
     if (name === 'expiry') value = formatExpiry(value);
     if (name === 'cvv') value = value.replace(/\D/g, '').slice(0, 3);
-    setFields({ ...fields, [name]: value });
+    setFields(current => ({ ...current, [name]: value }));
   }
 
   async function pay(event) {

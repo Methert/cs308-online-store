@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { API_URL, request } from '../state/api.js';
 import { useShop } from '../state/ShopContext.jsx';
+import { ChatAttachment } from './ChatAttachment.jsx';
 
 const SUPPORT_KEY = 'peko-cards-support-chat-v1';
 
@@ -24,7 +25,13 @@ function saveChat(value) {
 }
 
 export function SupportChatWidget() {
-  const { user, authorizedRequest } = useShop();
+  const { user, authStatus } = useShop();
+  if (authStatus !== 'ready' || user?.role === 'support_agent') return null;
+  return <SupportChat key={user?.id ?? 'guest'} user={user} />;
+}
+
+function SupportChat({ user }) {
+  const { authorizedRequest } = useShop();
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState(readSavedChat);
   const [conversation, setConversation] = useState(null);
@@ -38,14 +45,6 @@ export function SupportChatWidget() {
   const callSupport = async (path, options = {}) => {
     if (user) return authorizedRequest(path, options);
     return request(path, { ...options, guestToken: saved?.guestToken });
-  };
-
-  const attachmentUrl = (attachmentId, download = false) => {
-    const params = new URLSearchParams();
-    if (!user && saved?.guestToken) params.set('guestToken', saved.guestToken);
-    if (download) params.set('download', '1');
-    const query = params.toString();
-    return `${API_URL}/api/support/attachments/${attachmentId}${query ? `?${query}` : ''}`;
   };
 
   // Load existing conversation when opened
@@ -211,8 +210,6 @@ export function SupportChatWidget() {
     if (fileInputRef.current) fileInputRef.current.value = '';
   }
 
-  if (user?.role === 'support_agent') return null;
-
   return (
     <div className="support-widget">
       {!open ? (
@@ -285,44 +282,9 @@ export function SupportChatWidget() {
                       {msg.senderType === 'agent' ? 'Support Agent' : user?.name ?? guestName ?? 'You'}
                     </span>
                     {msg.body && <p>{msg.body}</p>}
-                    {(msg.attachments ?? []).map((att) => {
-                      const viewUrl = attachmentUrl(att.id);
-                      const downloadUrl = attachmentUrl(att.id, true);
-                      if (att.mimeType?.startsWith('image/')) {
-                        return (
-                          <a
-                            key={att.id}
-                            href={viewUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="support-attachment-link"
-                          >
-                            <img src={viewUrl} alt={att.fileName} className="support-attachment-image" />
-                          </a>
-                        );
-                      }
-                      if (att.mimeType?.startsWith('video/')) {
-                        return (
-                          <video
-                            key={att.id}
-                            src={viewUrl}
-                            controls
-                            className="support-attachment-video"
-                          />
-                        );
-                      }
-                      return (
-                        <a
-                          key={att.id}
-                          href={downloadUrl}
-                          className="support-attachment-file"
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {att.fileName}
-                        </a>
-                      );
-                    })}
+                    {(msg.attachments ?? []).map(att => (
+                      <ChatAttachment key={att.id} attachment={att} guestToken={user ? null : saved?.guestToken} />
+                    ))}
                   </li>
                 ))}
               </ul>
