@@ -37,6 +37,8 @@ const DECLINED_CARDS = {
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 const ORDER_INCLUDE = {
+  // null until the invoice is made. The PDF path stays on the server (issue 75).
+  invoice: { select: { id: true, invoiceNumber: true } },
   items: {
     include: {
       product: { select: { id: true, name: true, imageUrl: true } },

@@ -649,7 +649,7 @@ A customer asking for another customer's invoice gets `404 Invoice not found`, t
 
 ### Customer: my invoices
 
-`GET /api/invoices/mine` gives the same invoice fields as the managers' list, without paging (a customer has few invoices). Use `pdfUrl` to print or save one, for example on the "My orders" page next to each order (`orderId`).
+`GET /api/invoices/mine` gives the same invoice fields as the managers' list, without paging (a customer has few invoices). Use `pdfUrl` to print or save one, for example on the "My orders" page next to each order (`orderId`). `GET /api/orders` and `GET /api/orders/:id` also name the invoice of an order: `invoice` is `{ id, invoiceNumber }`, or `null` when it is not made yet.
 
 ```json
 {
