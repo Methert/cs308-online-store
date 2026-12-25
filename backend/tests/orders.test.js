@@ -403,6 +403,47 @@ describe('GET /api/orders shipments', () => {
   });
 });
 
+// The invoice number in the order history (GitHub #75)
+describe('GET /api/orders invoice', () => {
+  const INVOICE_SELECT = { select: { id: true, invoiceNumber: true } };
+
+  test('every order comes with its invoice, or null when it has none yet', async () => {
+    const fake = buildFakePrisma();
+    fake.order.findMany.mockResolvedValue([
+      { ...PLACED_ORDER, invoice: { id: 37, invoiceNumber: 'INV-20261203-000007' } },
+      { ...PLACED_ORDER, id: 8, invoice: null },
+    ]);
+    const { app, tokenService } = createTestAppWithPrisma(fake);
+    const token = tokenService.sign({ id: 1, role: 'customer' });
+
+    const res = await request(app).get('/api/orders').set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.orders.map((order) => order.invoice)).toEqual([
+      { id: 37, invoiceNumber: 'INV-20261203-000007' },
+      null,
+    ]);
+    // only these two fields are read, so the PDF path is never sent
+    expect(fake.order.findMany.mock.calls[0][0].include.invoice).toEqual(INVOICE_SELECT);
+  });
+
+  test('a single order has the same invoice field', async () => {
+    const fake = buildFakePrisma();
+    fake.order.findUnique.mockResolvedValue({
+      ...PLACED_ORDER,
+      invoice: { id: 37, invoiceNumber: 'INV-20261203-000007' },
+    });
+    const { app, tokenService } = createTestAppWithPrisma(fake);
+    const token = tokenService.sign({ id: 1, role: 'customer' });
+
+    const res = await request(app).get('/api/orders/7').set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.invoice).toEqual({ id: 37, invoiceNumber: 'INV-20261203-000007' });
+    expect(fake.order.findUnique.mock.calls[0][0].include.invoice).toEqual(INVOICE_SELECT);
+  });
+});
+
 // ---------- GET /api/orders/:id ----------------------------------------------
 
 describe('GET /api/orders/:id', () => {
