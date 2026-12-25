@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
-import { api, customer, failure, success } from '../test/api-fixture.js';
+import { api, customer, deferred, failure, success } from '../test/api-fixture.js';
 import { renderShop } from '../test/render-shop.jsx';
 
 const manager = { ...customer, id: 7, name: 'Demo Manager', email: 'pm@pokeshop.test', role: 'product_manager' };
@@ -91,7 +91,7 @@ test('editing sends the details and the stock in their own requests', async () =
   const products = await renderManage();
   const pikachu = products.find(product => product.id === 173);
   api.overrides.set('PATCH /api/products/173', ({ body }) => success({ product: { ...pikachu, price: body.price } }));
-  api.overrides.set('PATCH /api/products/173/stock', ({ body }) => success({ product: { ...pikachu, price: 24, stockQuantity: body.stockQuantity } }));
+  api.overrides.set('PATCH /api/products/173/stock', ({ body }) => success({ product: { ...pikachu, price: 24, stockQuantity: pikachu.stockQuantity + body.change } }));
   await user.click(screen.getByRole('button', { name: 'Edit Pikachu' }));
   const form = within(screen.getByRole('dialog', { name: 'Edit Pikachu' }));
   expect(form.getByLabelText('Price ($)').value).toBe('22.50');
@@ -109,7 +109,7 @@ test('editing sends the details and the stock in their own requests', async () =
   const details = api.calls.find(call => call.method === 'PATCH' && call.path === '/api/products/173');
   expect(details.body).toMatchObject({ price: 24, serialNumber: 'PC-151-173', categoryId: 3 });
   expect(details.body).not.toHaveProperty('stockQuantity');
-  expect(api.calls.find(call => call.path === '/api/products/173/stock').body).toEqual({ stockQuantity: 9 });
+  expect(api.calls.find(call => call.path === '/api/products/173/stock').body).toEqual({ change: 2 });
 });
 
 test('removing asks first, takes the product off sale and it can be put back', async () => {
@@ -137,7 +137,7 @@ test('the stock tab shows totals, filters low stock and saves quantities through
   const user = userEvent.setup();
   const products = await renderManage();
   const blastoise = products.find(product => product.name === 'Blastoise ex');
-  api.overrides.set(`PATCH /api/products/${blastoise.id}/stock`, ({ body }) => success({ product: { ...blastoise, stockQuantity: body.stockQuantity } }));
+  api.overrides.set(`PATCH /api/products/${blastoise.id}/stock`, ({ body }) => success({ product: { ...blastoise, stockQuantity: blastoise.stockQuantity + body.change } }));
   await user.click(screen.getByRole('button', { name: 'Stock' }));
   expect(statValue('Cards in stock')).toBe('28');
   expect(statValue('Low stock')).toBe('2');
@@ -156,7 +156,79 @@ test('the stock tab shows totals, filters low stock and saves quantities through
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getAllByRole('rowheader').map(cell => cell.textContent)).toEqual(['Squirtle', 'Charmander']);
   expect(statValue('Cards in stock')).toBe('31');
-  expect(api.calls.find(call => call.path.endsWith('/stock')).body).toEqual({ stockQuantity: 4 });
+  expect(api.calls.find(call => call.path.endsWith('/stock')).body).toEqual({ change: 3 });
+});
+
+test('cards that were sold while the stock tab was open are not put back in stock', async () => {
+  const user = userEvent.setup();
+  const products = await renderManage();
+  const pikachu = products.find(product => product.id === 173);
+  // the page shows 7, but 2 of them were sold after it was opened
+  const answer = deferred();
+  api.overrides.set('PATCH /api/products/173/stock', ({ body }) => answer.promise.then(() => success({ product: { ...pikachu, stockQuantity: 5 + body.change } })));
+  await user.click(screen.getByRole('button', { name: 'Stock' }));
+
+  // saving the same number changes nothing
+  await user.click(screen.getByRole('button', { name: 'Save stock for Pikachu' }));
+  expect(screen.getByText('Pikachu: The stock was not changed.')).toBeTruthy();
+  expect(api.calls.some(call => call.path.endsWith('/stock'))).toBe(false);
+
+  const input = screen.getByRole('spinbutton', { name: 'Stock for Pikachu' });
+  await user.clear(input);
+  await user.type(input, '8');
+  // a double click must not add the card twice
+  await user.dblClick(screen.getByRole('button', { name: 'Save stock for Pikachu' }));
+  answer.resolve();
+  expect(await screen.findByText('Pikachu now has 6 in stock.')).toBeTruthy();
+  expect(input.value).toBe('6');
+  expect(api.calls.filter(call => call.path.endsWith('/stock')).map(call => call.body)).toEqual([{ change: 1 }]);
+});
+
+test('when too few cards are left the reason and the real stock are shown', async () => {
+  const user = userEvent.setup();
+  const products = await renderManage();
+  const pikachu = products.find(product => product.id === 173);
+  // the page shows 7, but only 1 is left
+  api.overrides.set('PATCH /api/products/173/stock', ({ body }) => {
+    pikachu.stockQuantity = 1;
+    if (body.change < -1) return failure(`Not enough stock: only 1 left, cannot remove ${-body.change}`, 409);
+    return success({ product: { ...pikachu, stockQuantity: 1 + body.change } });
+  });
+  await user.click(screen.getByRole('button', { name: 'Stock' }));
+  await user.clear(screen.getByRole('spinbutton', { name: 'Stock for Pikachu' }));
+  await user.type(screen.getByRole('spinbutton', { name: 'Stock for Pikachu' }), '0');
+  await user.click(screen.getByRole('button', { name: 'Save stock for Pikachu' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Pikachu: Not enough stock: only 1 left, cannot remove 7');
+  const row = (await screen.findByRole('rowheader', { name: 'Pikachu' })).closest('tr');
+  expect(row.textContent).toContain('Low stock (1)');
+
+  // the second try starts from the real stock
+  await user.click(screen.getByRole('button', { name: 'Save stock for Pikachu' }));
+  expect(await screen.findByText('Pikachu now has 0 in stock.')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('the edit form can be saved again after the stock was too low', async () => {
+  const user = userEvent.setup();
+  const products = await renderManage();
+  const pikachu = products.find(product => product.id === 173);
+  api.overrides.set('PATCH /api/products/173', () => success({ product: pikachu }));
+  api.overrides.set('PATCH /api/products/173/stock', ({ body }) => {
+    pikachu.stockQuantity = 1;
+    if (body.change < -1) return failure(`Not enough stock: only 1 left, cannot remove ${-body.change}`, 409);
+    return success({ product: { ...pikachu, stockQuantity: 1 + body.change } });
+  });
+  await user.click(screen.getByRole('button', { name: 'Edit Pikachu' }));
+  const form = within(screen.getByRole('dialog', { name: 'Edit Pikachu' }));
+  await user.clear(form.getByLabelText('Quantity in stock'));
+  await user.type(form.getByLabelText('Quantity in stock'), '0');
+  await user.click(form.getByRole('button', { name: 'Save changes' }));
+  expect((await form.findByRole('alert')).textContent).toBe('Not enough stock: only 1 left, cannot remove 7');
+
+  await screen.findByRole('rowheader', { name: 'Pikachu' });
+  await user.click(form.getByRole('button', { name: 'Save changes' }));
+  expect(await screen.findByText('Pikachu was saved.')).toBeTruthy();
+  expect(api.calls.filter(call => call.path.endsWith('/stock')).map(call => call.body)).toEqual([{ change: -7 }, { change: -1 }]);
 });
 
 test('a failed product request shows the error and can be tried again', async () => {
