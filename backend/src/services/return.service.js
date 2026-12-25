@@ -14,22 +14,27 @@ function createReturnService({ prisma }) {
 
     const customerName = customer?.name ?? `Customer #${userId}`;
 
-    for (const manager of managers) {
-      await sendEmail({
-        to:      manager.email,
-        subject: `New return request – Order #${orderId}`,
-        text: [
-          `Dear ${manager.name},`,
-          '',
-          `A new return request has been submitted.`,
-          `Customer:      ${customerName}`,
-          `Order:         #${orderId}`,
-          `Total refund:  $${totalRefund.toFixed(2)}`,
-          '',
-          'Please review and approve or reject it in the sales manager dashboard.',
-        ].join('\n'),
-      });
-    }
+    // Issue 56: send all manager emails even if one fails.
+    await Promise.allSettled(
+      managers.map((manager) =>
+        sendEmail({
+          to:      manager.email,
+          subject: `New return request – Order #${orderId}`,
+          text: [
+            `Dear ${manager.name},`,
+            '',
+            `A new return request has been submitted.`,
+            `Customer:      ${customerName}`,
+            `Order:         #${orderId}`,
+            `Total refund:  $${totalRefund.toFixed(2)}`,
+            '',
+            'Please review and approve or reject it in the sales manager dashboard.',
+          ].join('\n'),
+        }).catch((err) =>
+          console.error(`Return notification failed for manager ${manager.email}:`, err.message),
+        ),
+      ),
+    );
   }
 
   async function notifyCustomer({ customerEmail, customerName, orderId, refundAmount, action }) {

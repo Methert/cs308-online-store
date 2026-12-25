@@ -92,7 +92,7 @@ async function buildPdf(order, invoiceNumber) {
   });
 }
 
-async function sendEmail({ user, order, invoice, pdfBuffer }) {
+async function sendEmail({ user, order, invoice, pdfBuffer }, { maxAttempts = 3, delayMs = 2000 } = {}) {
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
   if (!SMTP_HOST) return false; // not configured; skip silently
 
@@ -104,7 +104,7 @@ async function sendEmail({ user, order, invoice, pdfBuffer }) {
     auth:   SMTP_USER ? { user: SMTP_USER, pass: SMTP_PASS } : undefined,
   });
 
-  await transporter.sendMail({
+  const mail = {
     from:    SMTP_FROM || SMTP_USER,
     to:      user.email,
     subject: `Your order #${order.id} invoice – ${invoice.invoiceNumber}`,
@@ -125,8 +125,17 @@ async function sendEmail({ user, order, invoice, pdfBuffer }) {
         contentType: 'application/pdf',
       },
     ],
-  });
-  return true;
+  };
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await transporter.sendMail(mail);
+      return true;
+    } catch (err) {
+      if (attempt === maxAttempts) throw err;
+      await new Promise((resolve) => setTimeout(resolve, delayMs * attempt));
+    }
+  }
 }
 
 module.exports = { createInvoiceService, writeInvoicePdf };

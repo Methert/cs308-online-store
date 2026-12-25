@@ -193,11 +193,11 @@ function createOrderRouter({ prisma, authenticate, requireRole, config, invoiceL
   // GET /api/orders/:id/invoice/pdf  – download/view the customer's own invoice PDF (req. 4)
   router.get('/:id/invoice/pdf', async (req, res) => {
     const id = parseOrderId(req.params.id);
-    const { filePath, fileName } = await invoiceListService.getPdfFileForCustomer(id, req.user.id);
+    const { fileName, content } = await invoiceListService.getPdfFileForCustomer(id, req.user.id);
     const disposition = req.query.download === '1' ? 'attachment' : 'inline';
     res.set('Content-Disposition', `${disposition}; filename="${fileName}"`);
     res.type('application/pdf');
-    res.sendFile(filePath);
+    res.send(content);
   });
 
   // PUT /api/orders/:id/cancel  – only while status = processing (req. 14)

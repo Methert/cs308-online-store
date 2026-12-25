@@ -9,6 +9,7 @@ const path = require('path');
 const request = require('supertest');
 const { createTestApp } = require('./helpers/testApp');
 const { ROLES } = require('../src/constants/roles');
+const { createDataCrypto } = require('../src/utils/dataCrypto');
 
 let invoiceDir;
 beforeAll(() => {
@@ -193,5 +194,28 @@ describe('GET /api/orders/:id/invoice/pdf – success', () => {
       .set('Authorization', customer);
 
     expect(res.headers['content-disposition']).toBe('attachment; filename="INV-TEST-000001.pdf"');
+  });
+
+  test('decrypts the PDF when the file is stored encrypted on disk (req. 17)', async () => {
+    const testKey = Buffer.from('a'.repeat(32)).toString('base64'); // 32-byte test key
+    const crypto = createDataCrypto(testKey);
+    const plainPdf = Buffer.from('%PDF-1.4 encrypted-test');
+
+    const prev = process.env.DATA_ENCRYPTION_KEY;
+    process.env.DATA_ENCRYPTION_KEY = testKey;
+    const ctx = createTestApp({ invoiceDir });
+    process.env.DATA_ENCRYPTION_KEY = prev;
+
+    const token = ctx.bearerFor(ROLES.CUSTOMER, 1);
+    const invoice = ctx.invoices.addInvoice({});
+    fs.writeFileSync(path.join(invoiceDir, 'INV-TEST-000001.pdf'), crypto.encryptFile(plainPdf));
+
+    const res = await request(ctx.app)
+      .get(`/api/orders/${invoice.orderId}/invoice/pdf`)
+      .set('Authorization', token);
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(Buffer.from(res.body).toString()).toBe(plainPdf.toString());
   });
 });

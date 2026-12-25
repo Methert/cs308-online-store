@@ -127,7 +127,7 @@ function createInvoiceListService({
       return toInvoiceDetail(invoice);
     },
 
-    // Customer-facing: return the PDF path for the customer's own order invoice (req. 4).
+    // Customer-facing: return the decrypted PDF for the customer's own order invoice (req. 4).
     async getPdfFileForCustomer(orderId, userId) {
       const invoice = await invoiceRepository.findByOrderId(orderId);
       if (!invoice || invoice.order?.user?.id !== userId) throw new AppError(404, 'Invoice not found');
@@ -137,7 +137,13 @@ function createInvoiceListService({
       if (!fs.existsSync(filePath)) {
         throw new AppError(404, 'The PDF of this invoice was not found on the server');
       }
-      return { filePath, fileName };
+      let content;
+      try {
+        content = dataCrypto.decryptFile(fs.readFileSync(filePath));
+      } catch {
+        throw new AppError(500, 'The PDF of this invoice could not be opened');
+      }
+      return { fileName, content };
     },
   };
 }
