@@ -33,7 +33,7 @@ Ticked rows have their pages, API and database rules on `dev`. What is left, wit
 
 - **4:** an invoice email that fails is not retried yet (Kerem). `GET /api/orders/:id/invoice/pdf` sends the encrypted file instead of a readable PDF (Kerem); `GET /api/invoices/:id/pdf` works. Customers download their invoices from My orders (#89).
 - **6:** judged at the demo. The polish pass and the mobile layout are merged (#89); a walk-through of every customer page is left (Yavuz).
-- **8:** the staff pages share one navigation and the same tables and buttons. The chat panel on the support page has no styles yet, and the staff walk-through is left (Emir).
+- **8:** the staff pages share one navigation and the same tables, filters and buttons, and each page only opens for its own role. The chat panel on the support page has its styles (#105). The staff walk-through is done; small bugs from it are left, for example the delivery list skips shipments when a filter has more than one page, and **Print list** prints only one page (Emir).
 - **13:** guests and signed-in customers chat from any page and send files (#94); the agent has a live queue, claiming, replies and closing (#92, #95). Still open:
   - the agent sees signed-in customers as guests, because the page reads the wrong fields of the context answer, and the orders, bag and wish list are not listed (Can). The API sends all of them (#100);
   - the agent cannot open or send files (Can). The chat history now has the file addresses (#100);
