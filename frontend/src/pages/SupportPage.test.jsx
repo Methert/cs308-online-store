@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { formatTime } from '../state/support-api.js';
-import { api, customer, failure, success } from '../test/api-fixture.js';
+import { api, customer, deferred, failure, success } from '../test/api-fixture.js';
 import { renderShop } from '../test/render-shop.jsx';
 
 const supportAgent = { ...customer, id: 9, name: 'Support Agent', email: 'support@pokeshop.test', role: 'support_agent' };
@@ -323,4 +323,127 @@ test('an opened chat comes into view and its message list stays at the newest me
   expect(list.scrollTop).toBe(150);
   expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
   delete Element.prototype.scrollIntoView;
+});
+
+// two chats the agent already claimed, both can be opened from My chats
+function fakeTwoChats() {
+  const queue = fakeQueue();
+  const chats = queue.waiting.splice(0, 2).map(chat => ({ ...chat, status: 'active', agentId: 9, claimedAt: '2026-12-18T09:10:00.000Z' }));
+  queue.active.push(...chats);
+  for (const chat of chats) {
+    api.overrides.set(`GET /api/support/conversations/${chat.id}`, () => success({ conversation: chat }));
+    api.overrides.set(`GET /api/support/agent/conversations/${chat.id}/context`, success({ customerContext: null }));
+    api.overrides.set(`POST /api/support/conversations/${chat.id}/messages`, ({ body }) => {
+      const sent = { id: 400 + chat.messages.length, senderType: 'agent', body: body.body, createdAt: '2026-12-18T09:15:00.000Z' };
+      chat.messages = [...chat.messages, sent];
+      return success({ message: sent });
+    });
+  }
+  return { queue, chats };
+}
+
+test('opening another chat clears the old one and the unsent reply', async () => {
+  const user = userEvent.setup();
+  api.signIn(supportAgent);
+  const { chats } = fakeTwoChats();
+  fakeStream();
+  // the second chat loads slowly
+  const slow = deferred();
+  api.overrides.set('GET /api/support/conversations/22', () => slow.promise.then(() => success({ conversation: chats[1] })));
+  renderShop('/support');
+  await user.click(await screen.findByRole('button', { name: 'Open chat #21 with Misty' }));
+  const first = await screen.findByRole('region', { name: 'Chat #21' });
+  await user.type(within(first).getByRole('textbox', { name: 'Reply' }), 'Your refund is on its way');
+
+  // nothing can be sent until the new chat is on the screen
+  await user.click(screen.getByRole('button', { name: 'Open chat #22 with Demo Customer' }));
+  expect(screen.getByText('Loading chat...')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Chat #21' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+
+  slow.resolve();
+  const second = await screen.findByRole('region', { name: 'Chat #22' });
+  expect(within(second).getByRole('heading', { name: 'Chat #22 — Demo Customer' })).toBeTruthy();
+  expect(within(second).getByRole('textbox', { name: 'Reply' }).value).toBe('');
+  await user.type(within(second).getByRole('textbox', { name: 'Reply' }), 'Thanks for the photo!');
+  await user.click(within(second).getByRole('button', { name: 'Send' }));
+  expect(await within(second).findByText('Thanks for the photo!')).toBeTruthy();
+  const sent = api.calls.filter(call => call.method === 'POST' && call.path.startsWith('/api/support/conversations/'));
+  expect(sent.map(call => call.path)).toEqual(['/api/support/conversations/22/messages']);
+});
+
+test('the chat cannot be changed while a reply is being sent', async () => {
+  const user = userEvent.setup();
+  api.signIn(supportAgent);
+  fakeTwoChats();
+  fakeStream();
+  const answer = deferred();
+  api.overrides.set('POST /api/support/conversations/21/messages', () => answer.promise);
+  renderShop('/support');
+  await user.click(await screen.findByRole('button', { name: 'Open chat #21 with Misty' }));
+  await user.type(await screen.findByRole('textbox', { name: 'Reply' }), 'Yes, we do.');
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  const other = screen.getByRole('button', { name: 'Open chat #22 with Demo Customer' });
+  expect(other.disabled).toBe(true);
+  answer.resolve(success({ message: { id: 401, senderType: 'agent', body: 'Yes, we do.', createdAt: '2026-12-18T09:15:00.000Z' } }));
+  await waitFor(() => expect(other.disabled).toBe(false));
+});
+
+test('a chat that could not be loaded can be opened again', async () => {
+  const user = userEvent.setup();
+  api.signIn(supportAgent);
+  const { chats } = fakeTwoChats();
+  fakeStream();
+  api.overrides.set('GET /api/support/conversations/21', failure('The database is not reachable', 503));
+  renderShop('/support');
+  await user.click(await screen.findByRole('button', { name: 'Open chat #21 with Misty' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('The database is not reachable');
+  expect(screen.queryByText('Loading chat...')).toBeNull();
+  api.overrides.set('GET /api/support/conversations/21', success({ conversation: chats[0] }));
+  await user.click(screen.getByRole('button', { name: 'Open chat #21 with Misty' }));
+  expect(await screen.findByRole('region', { name: 'Chat #21' })).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('when the customer ends the chat the agent sees it and cannot write any more', async () => {
+  const user = userEvent.setup();
+  api.signIn(supportAgent);
+  const { queue, chats } = fakeTwoChats();
+  const stream = fakeStream();
+  renderShop('/support');
+  await user.click(await screen.findByRole('button', { name: 'Open chat #21 with Misty' }));
+  const panel = await screen.findByRole('region', { name: 'Chat #21' });
+  expect(within(panel).queryByText('This chat is closed.')).toBeNull();
+
+  // the customer clicks End in the chat widget
+  chats[0].status = 'closed';
+  queue.active.splice(0, 1);
+  await act(async () => stream.send('queue_closed', { conversationId: 21 }));
+  expect(await within(panel).findByText('This chat is closed.')).toBeTruthy();
+  expect(within(panel).queryByRole('textbox', { name: 'Reply' })).toBeNull();
+  expect(within(panel).queryByRole('button', { name: 'Close chat' })).toBeNull();
+  // the messages can still be read until the agent hides them
+  expect(within(panel).getByText('Hi! Do you ship to Izmir?')).toBeTruthy();
+  await user.click(within(panel).getByRole('button', { name: 'Hide chat' }));
+  expect(screen.queryByRole('region', { name: 'Chat #21' })).toBeNull();
+  expect(chatNumbers('My chats')).toEqual(['#22']);
+});
+
+test('a reply to a chat that was just ended says why and closes the reply box', async () => {
+  const user = userEvent.setup();
+  api.signIn(supportAgent);
+  const { chats } = fakeTwoChats();
+  // no event comes, for example the live stream is down
+  fakeStream();
+  api.overrides.set('POST /api/support/conversations/21/messages', () => {
+    chats[0].status = 'closed';
+    return failure('This conversation is closed', 409);
+  });
+  renderShop('/support');
+  await user.click(await screen.findByRole('button', { name: 'Open chat #21 with Misty' }));
+  await user.type(await screen.findByRole('textbox', { name: 'Reply' }), 'Yes, we do.');
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('This conversation is closed');
+  expect(await screen.findByText('This chat is closed.')).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: 'Reply' })).toBeNull();
 });
