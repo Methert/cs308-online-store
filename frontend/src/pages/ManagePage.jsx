@@ -8,6 +8,7 @@ import { fromServerProduct, toServerProduct } from '../state/products-api.js';
 import './pages.css';
 import { useShop } from '../state/ShopContext.jsx';
 import { Loading, RequestError } from '../components/RequestState.jsx';
+import { CategoryManager } from '../components/CategoryManager.jsx';
 import { CommentModeration } from '../components/CommentModeration.jsx';
 
 const statusClass = { 'In stock': 'ok', 'Low stock': 'low', 'Out of stock': 'out' };
@@ -155,6 +156,7 @@ export function ManagePage() {
     <div className="filters tabs" role="group" aria-label="Management section">
       <button type="button" aria-pressed={tab === 'products'} onClick={() => setTab('products')}>Products</button>
       <button type="button" aria-pressed={tab === 'stock'} onClick={() => setTab('stock')}>Stock</button>
+      <button type="button" aria-pressed={tab === 'categories'} onClick={() => setTab('categories')}>Categories</button>
       <button type="button" aria-pressed={tab === 'comments'} onClick={() => setTab('comments')}>Comments</button>
     </div>
     <p className="save-message" role="status">{message}</p>
@@ -236,6 +238,14 @@ export function ManagePage() {
           </table>
         </div>}
     </>}
+
+    {/* the shop shows the name of the card set too, so it is loaded again after a change */}
+    {resource.status === 'ready' && tab === 'categories' && <CategoryManager
+      categories={categories}
+      onChange={list => { setCategories(list); loadCatalog(); }}
+      onNotify={text => { setError(''); setMessage(text); }}
+      onError={text => { setMessage(''); setError(text); }}
+    />}
 
     {tab === 'comments' && (
   <CommentModeration
