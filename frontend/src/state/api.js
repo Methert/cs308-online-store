@@ -20,7 +20,7 @@ export async function request(path, { token, guestToken, body, signal, responseT
     const response = await fetchImpl(`${API_URL}/api${path}`, {
       ...options,
       headers: {
-Accept: responseType === 'pdf' ? 'application/pdf' : 'application/json',
+        Accept: responseType === 'pdf' ? 'application/pdf' : responseType === 'blob' ? '*/*' : 'application/json',
         ...(body === undefined || isFormData ? {} : { 'Content-Type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(guestToken ? { 'x-guest-token': guestToken } : {}),
@@ -28,6 +28,7 @@ Accept: responseType === 'pdf' ? 'application/pdf' : 'application/json',
       ...(body === undefined ? {} : { body: isFormData ? body : JSON.stringify(body) }),
       signal: controller.signal,
     });
+    if (response.ok && responseType === 'blob') return await response.blob();
     if (response.ok && responseType === 'pdf') {
       if (response.headers.get('Content-Type')?.split(';')[0] !== 'application/pdf') {
         throw new ApiError('The shop did not return an invoice PDF. Please try again.');
