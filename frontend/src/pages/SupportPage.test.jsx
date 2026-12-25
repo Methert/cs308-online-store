@@ -282,3 +282,45 @@ test('support agent can open an active chat, view customer context, reply, and c
   await waitFor(() => expect(screen.queryByLabelText('Chat #22')).toBeNull());
   expect(screen.getByText('Closed chat #22.')).toBeTruthy();
 });
+
+test('an opened chat comes into view and its message list stays at the newest message', async () => {
+  const user = userEvent.setup();
+  api.signIn(supportAgent);
+  const queue = fakeQueue();
+  const stream = fakeStream();
+  // jsdom has no layout, so the scrolling is faked: every message is 50px high
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function height() { return this.children.length * 50; });
+  const chat = {
+    ...queue.waiting[0], status: 'active', agentId: 9, claimedAt: '2026-12-18T09:10:00.000Z',
+    messages: [
+      { id: 301, senderType: 'customer', body: 'Hi! Do you ship to Izmir?', createdAt: '2026-12-18T09:00:00.000Z' },
+      { id: 305, senderType: 'agent', body: 'Yes, in two days.', createdAt: '2026-12-18T09:11:00.000Z' },
+    ],
+  };
+  queue.waiting.splice(0, 1);
+  queue.active.push(chat);
+  api.overrides.set('GET /api/support/conversations/21', () => success({ conversation: chat }));
+  api.overrides.set('GET /api/support/agent/conversations/21/context', success({ customerContext: null }));
+  renderShop('/support');
+  await user.click(await screen.findByRole('button', { name: 'Open chat #21 with Misty' }));
+
+  const panel = await screen.findByRole('region', { name: 'Chat #21' });
+  expect(Element.prototype.scrollIntoView.mock.contexts).toEqual([panel]);
+  const list = within(panel).getByRole('list');
+  expect(list.scrollTop).toBe(100);
+  // the two sides look different, so the agent sees who wrote
+  const [first, second] = within(list).getAllByRole('listitem');
+  expect(within(first).getByText('Misty')).toBeTruthy();
+  expect(first.className).toContain('from-customer');
+  expect(within(second).getByText('You')).toBeTruthy();
+  expect(second.className).toContain('from-agent');
+
+  // a new message moves the list down again, but not the whole page
+  chat.messages = [...chat.messages, { id: 306, senderType: 'customer', body: 'Great, thanks!', createdAt: '2026-12-18T09:12:00.000Z' }];
+  await act(async () => stream.send('queue_updated', { conversationId: 21 }));
+  expect(await within(panel).findByText('Great, thanks!')).toBeTruthy();
+  expect(list.scrollTop).toBe(150);
+  expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+  delete Element.prototype.scrollIntoView;
+});
