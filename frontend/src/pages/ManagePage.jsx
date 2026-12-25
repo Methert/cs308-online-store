@@ -36,6 +36,7 @@ export function ManagePage() {
   const [onlyLow, setOnlyLow] = useState(false);
   // stock inputs that were changed but not saved yet, by product id
   const [drafts, setDrafts] = useState({});
+  const [savingStock, setSavingStock] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const isManager = user?.role === 'product_manager';
@@ -79,9 +80,16 @@ export function ManagePage() {
       showSaved(data.product, `${data.product.name} was added.`);
     } else {
       let data = await authorizedRequest(`/products/${editing.id}`, { method: 'PATCH', body: toServerProduct(values) });
-      // the stock has its own request
-      if (Number(values.stock) !== editing.stock) {
-        data = await authorizedRequest(`/products/${editing.id}/stock`, { method: 'PATCH', body: { stockQuantity: Number(values.stock) } });
+      // the stock has its own request, it gets the difference like in saveStock
+      const change = Number(values.stock) - products.find(product => product.id === editing.id).stock;
+      if (change !== 0) {
+        try {
+          data = await authorizedRequest(`/products/${editing.id}/stock`, { method: 'PATCH', body: { change } });
+        } catch (err) {
+          // the stock in the list can be old, load the real one before the next try
+          setReload(count => count + 1);
+          throw err;
+        }
       }
       showSaved(data.product, `${data.product.name} was saved.`);
     }
@@ -110,16 +118,26 @@ export function ManagePage() {
     }
   }
 
+  // Only the difference is sent, not the new total. If cards are sold while the page is open,
+  // a total from the old list would put them back in stock.
   async function saveStock(event, product) {
     event.preventDefault();
+    if (savingStock) return;
     const value = drafts[product.id] ?? String(product.stock);
     if (!isWholeNumber(value)) {
       setError(`${product.name}: Stock must be a whole number (0 or more).`);
       setMessage('');
       return;
     }
+    const change = Number(value) - product.stock;
+    if (change === 0) {
+      setError('');
+      setMessage(`${product.name}: The stock was not changed.`);
+      return;
+    }
+    setSavingStock(true);
     try {
-      const data = await authorizedRequest(`/products/${product.id}/stock`, { method: 'PATCH', body: { stockQuantity: Number(value) } });
+      const data = await authorizedRequest(`/products/${product.id}/stock`, { method: 'PATCH', body: { change } });
       showSaved(data.product, `${product.name} now has ${data.product.stockQuantity} in stock.`);
       setDrafts(current => {
         const next = { ...current };
@@ -129,6 +147,10 @@ export function ManagePage() {
     } catch (err) {
       setError(`${product.name}: ${err.message}`);
       setMessage('');
+      // for example fewer cards are left than the list shows, so load the real stock
+      setReload(count => count + 1);
+    } finally {
+      setSavingStock(false);
     }
   }
 
@@ -227,7 +249,7 @@ export function ManagePage() {
                       <input className="stock-input" type="number" min="0" step="1" aria-label={`Stock for ${product.name}`}
                         value={drafts[product.id] ?? String(product.stock)}
                         onChange={event => setDrafts({ ...drafts, [product.id]: event.target.value })} />
-                      <button className="small-button" type="submit" aria-label={`Save stock for ${product.name}`}>Save</button>
+                      <button className="small-button" type="submit" disabled={savingStock} aria-label={`Save stock for ${product.name}`}>Save</button>
                     </form>
                   </td>
                 </tr>;
