@@ -40,8 +40,6 @@ test('the product list comes from the products API with the manager token', asyn
   const call = api.calls.find(call => call.path === '/api/products/manage');
   expect(call.url).toContain('status=all');
   expect(call.options.headers.Authorization).toBe('Bearer token:7');
-  // the staff bar has the same link, this one is on the page itself
-  expect(within(screen.getByRole('main')).getByRole('link', { name: 'Delivery list' }).getAttribute('href')).toBe('/deliveries');
 });
 
 test('a new product is checked, sent to the API and added to the list', async () => {
@@ -229,6 +227,23 @@ test('the edit form can be saved again after the stock was too low', async () =>
   await user.click(form.getByRole('button', { name: 'Save changes' }));
   expect(await screen.findByText('Pikachu was saved.')).toBeTruthy();
   expect(api.calls.filter(call => call.path.endsWith('/stock')).map(call => call.body)).toEqual([{ change: -7 }, { change: -1 }]);
+});
+
+test('a message does not stay on the screen when another tab is opened', async () => {
+  const user = userEvent.setup();
+  await renderManage();
+  await user.click(screen.getByRole('button', { name: 'Stock' }));
+  await user.click(screen.getByRole('button', { name: 'Save stock for Pikachu' }));
+  expect(screen.getByText('Pikachu: The stock was not changed.')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Categories' }));
+  expect(screen.queryByText('Pikachu: The stock was not changed.')).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Stock' }));
+  await user.clear(screen.getByRole('spinbutton', { name: 'Stock for Pikachu' }));
+  await user.click(screen.getByRole('button', { name: 'Save stock for Pikachu' }));
+  expect(screen.getByRole('alert').textContent).toBe('Pikachu: Stock must be a whole number (0 or more).');
+  await user.click(screen.getByRole('button', { name: 'Products' }));
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 test('a failed product request shows the error and can be tried again', async () => {

@@ -84,7 +84,7 @@ test('the waiting chats are shown oldest first with who wrote and the last messa
   expect(within(member).getByText('Demo Customer')).toBeTruthy();
   expect(within(member).getByText('Customer · ID 99')).toBeTruthy();
   expect(within(member).getByText('Sent a file')).toBeTruthy();
-  expect(screen.getByText('You have no open chats. Claim one from the waiting chats.')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'You have no open chats' })).toBeTruthy();
   // the stream needs the sign-in token like the other agent requests
   const streamCall = api.calls.find(call => call.path === '/api/support/agent/stream');
   expect(streamCall.options.headers.Authorization).toBe('Bearer token:9');
