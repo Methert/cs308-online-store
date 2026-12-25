@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { AccessRequired } from '../components/AccessRequired.jsx';
 import { Loading, RequestError } from '../components/RequestState.jsx';
 import {
   claimChat,
@@ -212,10 +213,7 @@ export function SupportPage() {
   }
 
   if (authStatus === 'loading') return <Loading>Checking staff access...</Loading>;
-  if (!isAgent) return <section className="page empty">
-    <h1>Support agent access required</h1><p>Sign in with a support agent account to open this page.</p>
-    {!user && <Link className="secondary" to="/sign-in" state={{ from: '/support' }}>Sign in</Link>}
-  </section>;
+  if (!isAgent) return <AccessRequired role="Support agent" />;
 
   // the name in the open chat, the same rule as in the tables
   const chatName = chatDetail?.customer?.name ?? (chatDetail?.guestName || 'Guest');
@@ -237,7 +235,7 @@ export function SupportPage() {
           <table className="data-table" aria-label="Waiting chats">
             <thead><tr>
               <th scope="col">Chat</th><th scope="col">Waiting since</th><th scope="col">From</th>
-              <th scope="col">Last message</th><th scope="col">Action</th>
+              <th scope="col">Last message</th><th scope="col">Actions</th>
             </tr></thead>
             <tbody>
               {resource.waiting.map(chat => <tr key={chat.id}>
@@ -254,12 +252,12 @@ export function SupportPage() {
 
       <div className="toolbar"><h2>My chats ({resource.active.length})</h2></div>
       {resource.active.length === 0
-        ? <p className="toolbar-note">You have no open chats. Claim one from the waiting chats.</p>
+        ? <div className="empty"><h2>You have no open chats</h2><p>Claim one from the waiting chats.</p></div>
         : <div className="table-wrap">
           <table className="data-table" aria-label="My chats">
             <thead><tr>
               <th scope="col">Chat</th><th scope="col">Claimed at</th><th scope="col">From</th>
-              <th scope="col">Last message</th><th scope="col">Action</th>
+              <th scope="col">Last message</th><th scope="col">Actions</th>
             </tr></thead>
             <tbody>
               {resource.active.map(chat => <tr key={chat.id}>
@@ -340,6 +338,7 @@ export function SupportPage() {
   }
 
   return <section className="page" aria-labelledby="support-title">
+    <Link className="back-link" to="/">← Back to shop</Link>
     <div className="catalog-heading">
       <div>
         <h1 id="support-title">Support queue</h1>

@@ -88,7 +88,7 @@ export function CommentModeration({ onNotify, onError }) {
                   <th scope="row">{review.product?.name ?? `Card #${review.productId}`}</th>
                   <td>{review.user?.name ?? `User #${review.userId}`}</td>
                   <td className="number">{review.rating} / 5</td>
-                  <td>{review.comment}</td>
+                  <td className="message-cell">{review.comment}</td>
                   <td>
                     <div className="row-actions">
                       <button

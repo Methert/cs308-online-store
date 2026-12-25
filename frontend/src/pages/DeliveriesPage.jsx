@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { money } from '../state/cart.js';
 import { toCents } from '../state/inventory.js';
 import { formatDate, statusLabels } from '../state/orders.js';
+import { AccessRequired } from '../components/AccessRequired.jsx';
 import { Loading, RequestError } from '../components/RequestState.jsx';
 import { useShop } from '../state/ShopContext.jsx';
 import './pages.css';
@@ -69,10 +70,7 @@ export function DeliveriesPage() {
   }
 
   if (authStatus === 'loading') return <Loading>Checking staff access...</Loading>;
-  if (!isManager) return <section className="page empty">
-    <h1>Product manager access required</h1><p>Sign in with a product manager account to open this page.</p>
-    {!user && <Link className="secondary" to="/sign-in" state={{ from: '/deliveries' }}>Sign in</Link>}
-  </section>;
+  if (!isManager) return <AccessRequired role="Product manager" />;
 
   let list;
   if (resource.status === 'loading') {
@@ -90,7 +88,7 @@ export function DeliveriesPage() {
         <thead><tr>
           <th scope="col">Shipment ID</th><th scope="col">Order</th><th scope="col">Customer</th><th scope="col">Distributor</th>
           <th scope="col">Cards</th><th scope="col" className="number">Total</th><th scope="col">Address</th>
-          <th scope="col">Ordered on</th><th scope="col">Status</th><th scope="col">Completed</th><th scope="col">Action</th>
+          <th scope="col">Status</th><th scope="col">Completed</th><th scope="col">Actions</th>
         </tr></thead>
         <tbody>
           {/* Req. 12 lists these fields: delivery ID, customer ID, product ID, quantity, total price, address, completed.
@@ -99,9 +97,9 @@ export function DeliveriesPage() {
             const next = nextStep[shipment.status];
             return <tr key={shipment.shipmentId}>
               <th scope="row">{shipment.shipmentId}</th>
-              <td>#{shipment.orderId}</td>
-              <td>{shipment.customerName}<small className="id-note">ID {shipment.customerId}</small></td>
-              <td>{shipment.distributor.name}</td>
+              <td>#{shipment.orderId}<small className="id-note">{formatDate(shipment.orderedAt)}</small></td>
+              <td className="name-cell">{shipment.customerName}<small className="id-note">ID {shipment.customerId}</small></td>
+              <td className="name-cell">{shipment.distributor.name}</td>
               <td><ul className="shipment-cards">
                 {shipment.items.map(item => <li key={item.deliveryId}>
                   {item.productName} × {item.quantity}
@@ -110,7 +108,6 @@ export function DeliveriesPage() {
               </ul></td>
               <td className="number">{money(toCents(shipment.totalPrice))}</td>
               <td className="address-cell">{shipment.deliveryAddress}</td>
-              <td>{formatDate(shipment.orderedAt)}</td>
               <td><span className={`status ${shipment.status}`}>{statusLabels[shipment.status]}</span></td>
               <td>{shipment.completed ? 'Yes' : 'No'}</td>
               <td>{next && <button className="small-button" type="button" disabled={updating === shipment.shipmentId}
@@ -126,7 +123,7 @@ export function DeliveriesPage() {
   }
 
   return <section className="page" aria-labelledby="deliveries-title">
-    <Link className="back-link" to="/manage">← Back to manage products</Link>
+    <Link className="back-link" to="/">← Back to shop</Link>
     <div className="catalog-heading">
       <div>
         <h1 id="deliveries-title">Delivery list</h1>

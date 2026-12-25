@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { AccessRequired } from '../components/AccessRequired.jsx';
 import { DateRangeForm } from '../components/DateRangeForm.jsx';
 import { Loading, RequestError } from '../components/RequestState.jsx';
 import { fieldErrors } from '../state/api.js';
@@ -32,10 +33,7 @@ export function SalesPage() {
   const [tab, setTab] = useState('discounts');
 
   if (authStatus === 'loading') return <Loading>Checking staff access...</Loading>;
-  if (user?.role !== 'sales_manager') return <section className="page empty">
-    <h1>Sales manager access required</h1><p>Sign in with a sales manager account to open this page.</p>
-    {!user && <Link className="secondary" to="/sign-in" state={{ from: '/sales' }}>Sign in</Link>}
-  </section>;
+  if (user?.role !== 'sales_manager') return <AccessRequired role="Sales manager" />;
 
   return <section className="page" aria-labelledby="sales-title">
     <Link className="back-link" to="/">← Back to shop</Link>

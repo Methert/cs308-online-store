@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { AccessRequired } from '../components/AccessRequired.jsx';
 import { DateRangeForm } from '../components/DateRangeForm.jsx';
 import { Loading, RequestError } from '../components/RequestState.jsx';
 import { money } from '../state/cart.js';
@@ -97,10 +98,7 @@ export function RevenuePage() {
   }, [isSalesManager, user?.id, authStatus, authorizedRequest, range, reload]);
 
   if (authStatus === 'loading') return <Loading>Checking staff access...</Loading>;
-  if (!isSalesManager) return <section className="page empty">
-    <h1>Sales manager access required</h1><p>Sign in with a sales manager account to open this page.</p>
-    {!user && <Link className="secondary" to="/sign-in" state={{ from: '/revenue' }}>Sign in</Link>}
-  </section>;
+  if (!isSalesManager) return <AccessRequired role="Sales manager" />;
 
   // every day of the range is in the list, the days without orders have 0 revenue
   const totals = sumTotals(resource.days);
