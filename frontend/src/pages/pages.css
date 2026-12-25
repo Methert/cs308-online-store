@@ -193,6 +193,24 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 
 /* support agent page */
 .data-table .message-cell { min-width: 220px; white-space: normal; }
+/* own class names: .support-messages and .support-reply in styles.css belong to the customer's chat box */
+.agent-chat-panel { margin-top: var(--section-gap); scroll-margin: 18px; }
+.agent-chat-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.agent-chat-top h2 { min-width: 0; overflow-wrap: anywhere; }
+.agent-chat-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; gap: var(--section-gap); }
+.agent-chat { min-width: 0; border: 1px solid var(--border); border-radius: 8px; }
+.agent-messages { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 10px; min-height: 180px; max-height: 400px; margin: 0; padding: 14px; overflow-y: auto; border-radius: 8px 8px 0 0; background: var(--page); list-style: none; }
+/* the customer writes on the left, the agent on the right */
+.agent-message { justify-self: start; max-width: 80%; padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px 12px 12px 3px; background: var(--surface); font-size: .875rem; }
+.agent-message.from-agent { justify-self: end; border-color: var(--lilac-border); border-radius: 12px 12px 3px 12px; background: var(--lilac); }
+.agent-message strong { font-size: .75rem; }
+.agent-message p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-message .id-note { margin-top: 3px; }
+.agent-reply { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--border); }
+.agent-reply input { flex: 1; min-width: 0; min-height: var(--control-height); padding: 8px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); }
+.agent-reply .add { padding-inline: 18px; }
+.agent-context-box { min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: 8px; font-size: .875rem; overflow-wrap: anywhere; }
+.agent-context-box h3 { margin-bottom: 6px; font-size: 1rem; }
 
 /* "Print list" on the invoices tab: only the page content goes on paper */
 @media print {
@@ -205,7 +223,7 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 }
 
 @media (max-width: 700px) {
-  .checkout-layout { grid-template-columns: minmax(0, 1fr); }
+  .checkout-layout, .agent-chat-layout { grid-template-columns: minmax(0, 1fr); }
   .summary { position: static; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
