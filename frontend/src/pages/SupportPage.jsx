@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Loading, RequestError } from '../components/RequestState.jsx';
 import {
@@ -53,7 +53,10 @@ export function SupportPage() {
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const chatPanel = useRef(null);
+  const messageList = useRef(null);
   const isAgent = user?.role === 'support_agent';
+  const messageCount = chatDetail?.messages?.length ?? 0;
 
   useEffect(() => {
     if (!isAgent || authStatus !== 'ready') return;
@@ -117,6 +120,16 @@ export function SupportPage() {
       });
     return () => controller.abort();
   }, [isAgent, authStatus, activeChatId, authorizedRequest, reload]);
+
+  // the open chat is under the tables, so the page moves down to it (tests have no scrollIntoView)
+  useEffect(() => {
+    chatPanel.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [chatDetail?.id]);
+
+  // the newest message is the last one, keep it in view when a message comes
+  useEffect(() => {
+    if (messageList.current) messageList.current.scrollTop = messageList.current.scrollHeight;
+  }, [chatDetail?.id, messageCount, resource.status]);
 
   // a claimed chat leaves the queue of every other support agent
   async function claim(chat) {
@@ -188,6 +201,9 @@ export function SupportPage() {
     {!user && <Link className="secondary" to="/sign-in" state={{ from: '/support' }}>Sign in</Link>}
   </section>;
 
+  // the name in the open chat, the same rule as in the tables
+  const chatName = chatDetail?.customer?.name ?? (chatDetail?.guestName || 'Guest');
+
   let content;
   if (resource.status === 'loading') {
     content = <Loading>Loading the support queue...</Loading>;
@@ -251,62 +267,69 @@ export function SupportPage() {
         </div>}
 
       {activeChatId && chatDetail && (
-        <div className="agent-chat-panel" aria-label={`Chat #${activeChatId}`}>
-          <div className="toolbar">
-            <h2>Chat #{chatDetail.id} — {chatDetail.customer?.name ?? (chatDetail.guestName || 'Guest')}</h2>
+        <section className="panel agent-chat-panel" ref={chatPanel} aria-label={`Chat #${activeChatId}`}>
+          <div className="agent-chat-top">
+            <h2>Chat #{chatDetail.id} — {chatName}</h2>
             <button className="small-button" type="button" disabled={sending} onClick={handleCloseChat}>
               Close chat
             </button>
           </div>
 
-          {customerContext && (
-            <div className="agent-context-box">
-              <h3>Customer context</h3>
-              <p>
-                {customerContext.customer
-                  ? `${customerContext.customer.name} (${customerContext.customer.email})`
-                  : 'Guest customer (not signed in)'}
-              </p>
-              {Array.isArray(customerContext.orders) && (
-                <p>Orders: {customerContext.orders.length}</p>
-              )}
+          <div className="agent-chat-layout">
+            <div className="agent-chat">
+              <ul className="agent-messages" ref={messageList}>
+                {(chatDetail.messages ?? []).map(msg => (
+                  <li key={msg.id} className={`agent-message ${msg.senderType === 'agent' ? 'from-agent' : 'from-customer'}`}>
+                    <strong>{msg.senderType === 'agent' ? 'You' : chatName}</strong>
+                    <p>{msg.body || 'Sent a file'}</p>
+                    <small className="id-note">{formatTime(msg.createdAt)}</small>
+                  </li>
+                ))}
+              </ul>
+
+              <form className="agent-reply" onSubmit={handleSendReply}>
+                <input
+                  type="text"
+                  aria-label="Reply"
+                  placeholder="Type a reply..."
+                  value={replyDraft}
+                  onChange={e => setReplyDraft(e.target.value)}
+                  disabled={sending}
+                />
+                <button className="add" type="submit" disabled={sending || !replyDraft.trim()}>
+                  Send
+                </button>
+              </form>
             </div>
-          )}
 
-          <ul className="support-messages">
-            {(chatDetail.messages ?? []).map(msg => (
-              <li key={msg.id} className={msg.senderType === 'agent' ? 'from-agent' : 'from-customer'}>
-                <strong>{msg.senderType === 'agent' ? 'You' : 'Customer'}:</strong>{' '}
-                {msg.body || 'Sent a file'}
-                <small className="id-note"> {formatTime(msg.createdAt)}</small>
-              </li>
-            ))}
-          </ul>
-
-          <form className="support-reply" onSubmit={handleSendReply}>
-            <input
-              type="text"
-              placeholder="Type a reply..."
-              value={replyDraft}
-              onChange={e => setReplyDraft(e.target.value)}
-              disabled={sending}
-            />
-            <button className="small-button" type="submit" disabled={sending || !replyDraft.trim()}>
-              Send
-            </button>
-          </form>
-        </div>
+            {customerContext && (
+              <div className="agent-context-box">
+                <h3>Customer context</h3>
+                <p>
+                  {customerContext.customer
+                    ? `${customerContext.customer.name} (${customerContext.customer.email})`
+                    : 'Guest customer (not signed in)'}
+                </p>
+                {Array.isArray(customerContext.orders) && (
+                  <p>Orders: {customerContext.orders.length}</p>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
       )}
     </>;
   }
 
   return <section className="page" aria-labelledby="support-title">
-    <div className="page-head">
-      <h1 id="support-title">Support queue</h1>
-      <p className="toolbar-note" role="status">{liveTexts[live]}</p>
+    <div className="catalog-heading">
+      <div>
+        <h1 id="support-title">Support queue</h1>
+        <p role="status">{liveTexts[live]}</p>
+      </div>
     </div>
-    {message && <p className="notice" role="status">{message}</p>}
-    {error && <p className="notice error" role="alert">{error}</p>}
+    <p className="save-message" role="status">{message}</p>
+    {error && <p className="account-error" role="alert">{error}</p>}
     {content}
   </section>;
 }
