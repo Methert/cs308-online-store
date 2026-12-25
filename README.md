@@ -43,6 +43,7 @@ Express API        localhost:3000  ---->  SMTP server (optional, emails)
    |  Prisma
    v
 PostgreSQL         local or Supabase
+```
 
 ### How the frontend talks to the backend
 
@@ -53,6 +54,8 @@ PostgreSQL         local or Supabase
 5. A successful answer is `{ "data": ... }`, an error is `{ "error": "..." }`.
 
 Only the backend connects to the database. The support queue updates live with server-sent events.
+
+## Tech stack
 
 | Part | Technology |
 | --- | --- |
