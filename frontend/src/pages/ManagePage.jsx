@@ -7,6 +7,7 @@ import { conditionLabels, isWholeNumber, LOW_STOCK, stockStatus, stockSummary } 
 import { fromServerProduct, toServerProduct } from '../state/products-api.js';
 import './pages.css';
 import { useShop } from '../state/ShopContext.jsx';
+import { AccessRequired } from '../components/AccessRequired.jsx';
 import { Loading, RequestError } from '../components/RequestState.jsx';
 import { CategoryManager } from '../components/CategoryManager.jsx';
 import { CommentModeration } from '../components/CommentModeration.jsx';
@@ -59,6 +60,13 @@ export function ManagePage() {
       .catch(err => { if (!controller.signal.aborted) setResource({ status: 'error', error: err.message }); });
     return () => controller.abort();
   }, [isManager, user?.id, authStatus, authorizedRequest, reload]);
+
+  // a message belongs to the tab it was made on, so the next tab starts without it
+  function openTab(value) {
+    setTab(value);
+    setMessage('');
+    setError('');
+  }
 
   // put the product the server sent back into the list (or add it when it is new)
   function showSaved(saved, text) {
@@ -161,10 +169,7 @@ export function ManagePage() {
   const stockRows = onlyLow ? onSale.filter(product => product.stock <= LOW_STOCK) : onSale;
 
   if (authStatus === 'loading') return <Loading>Checking staff access...</Loading>;
-  if (!user || user.role !== 'product_manager') return <section className="page empty">
-    <h1>Product manager access required</h1><p>Sign in with a product manager account to open this page.</p>
-    {!user && <Link className="secondary" to="/sign-in" state={{ from: '/manage' }}>Sign in</Link>}
-  </section>;
+  if (!user || user.role !== 'product_manager') return <AccessRequired role="Product manager" />;
 
   return <section className="page" aria-labelledby="manage-title">
     <Link className="back-link" to="/">← Back to shop</Link>
@@ -173,13 +178,12 @@ export function ManagePage() {
         <h1 id="manage-title">Manage products</h1>
         <p>Add products, change their details and keep the stock up to date.</p>
       </div>
-      <Link className="secondary" to="/deliveries">Delivery list</Link>
     </div>
     <div className="filters tabs" role="group" aria-label="Management section">
-      <button type="button" aria-pressed={tab === 'products'} onClick={() => setTab('products')}>Products</button>
-      <button type="button" aria-pressed={tab === 'stock'} onClick={() => setTab('stock')}>Stock</button>
-      <button type="button" aria-pressed={tab === 'categories'} onClick={() => setTab('categories')}>Categories</button>
-      <button type="button" aria-pressed={tab === 'comments'} onClick={() => setTab('comments')}>Comments</button>
+      <button type="button" aria-pressed={tab === 'products'} onClick={() => openTab('products')}>Products</button>
+      <button type="button" aria-pressed={tab === 'stock'} onClick={() => openTab('stock')}>Stock</button>
+      <button type="button" aria-pressed={tab === 'categories'} onClick={() => openTab('categories')}>Categories</button>
+      <button type="button" aria-pressed={tab === 'comments'} onClick={() => openTab('comments')}>Comments</button>
     </div>
     <p className="save-message" role="status">{message}</p>
     {error && <p className="account-error" role="alert">{error}</p>}

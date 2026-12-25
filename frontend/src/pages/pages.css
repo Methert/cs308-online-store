@@ -6,8 +6,6 @@
 .page > .catalog-heading + :is(.empty, .product-grid, .field-help) { margin-top: var(--section-gap); }
 a.add { display: inline-flex; align-items: center; justify-content: center; }
 .add.checkout-link { display: flex; min-height: var(--control-height); margin-top: 12px; font-size: 1rem; }
-.footer-links { display: flex; flex-wrap: wrap; gap: 14px; font-size: .875rem; font-weight: 600; }
-.footer-links a:hover { text-decoration: underline; }
 
 .panel { min-width: 0; padding: var(--panel-padding); border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .panel h2 { font-size: 1.25rem; }
@@ -135,7 +133,7 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .stock-label.out { color: #943b3b; }
 .data-table tr.off-sale > * { color: var(--muted); }
 .off-sale-label { font-weight: 400; }
-.data-table .address-cell { min-width: 200px; white-space: normal; }
+.data-table .address-cell { min-width: 150px; white-space: normal; }
 .id-note { display: block; color: var(--muted); font-size: .75rem; }
 .shipment-cards { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .pager { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 16px; font-size: .875rem; }
@@ -191,8 +189,8 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .revenue-chart .chart-hit { fill: transparent; }
 .revenue-chart .chart-day:hover .chart-hit { fill: var(--lilac); }
 
-/* support agent page */
-.data-table .message-cell { min-width: 220px; white-space: normal; }
+/* support agent page, .message-cell is also the comment in the comments table */
+.data-table .message-cell { min-width: 220px; white-space: normal; overflow-wrap: anywhere; }
 /* own class names: .support-messages and .support-reply in styles.css belong to the customer's chat box */
 .agent-chat-panel { margin-top: var(--section-gap); scroll-margin: 18px; }
 .agent-chat-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }

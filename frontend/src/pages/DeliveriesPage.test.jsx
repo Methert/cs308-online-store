@@ -40,9 +40,9 @@ function answerWith(shipment) {
   return ({ body }) => success({ shipment: { ...shipment, status: body.status, completed: body.status === 'delivered' } });
 }
 
-// the order number of every row, it is the cell after the shipment ID
+// the order number of every row, it is the cell after the shipment ID (the order date is under it)
 function orderCells() {
-  return screen.getAllByRole('rowheader').map(cell => cell.nextSibling.textContent);
+  return screen.getAllByRole('rowheader').map(cell => cell.nextSibling.textContent.match(/#\d+/)[0]);
 }
 
 test('a customer cannot open the delivery list', async () => {
@@ -62,6 +62,7 @@ test('the delivery list shows every shipment with its cards and filters by statu
   const first = screen.getAllByRole('row')[1];
   // the fields requirement 12 asks for, the delivery ID and product ID are under each card
   expect(within(first).getByRole('rowheader').textContent).toBe('2');
+  expect(within(first).getByText('Nov 9, 2026')).toBeTruthy();
   expect(within(first).getByText('ID 99')).toBeTruthy();
   expect(within(first).getByText('Kadikoy Collectibles')).toBeTruthy();
   expect(within(first).getByText('Pikachu × 1')).toBeTruthy();

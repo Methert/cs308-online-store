@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { AccessRequired } from '../components/AccessRequired.jsx';
 import { Loading, RequestError } from '../components/RequestState.jsx';
 import { money } from '../state/cart.js';
 import { loadCatalog, useCatalog } from '../state/catalog.js';
@@ -8,8 +9,7 @@ import { loadReturns, returnStatusLabels, reviewReturn } from '../state/sales-ap
 import { useShop } from '../state/ShopContext.jsx';
 import './pages.css';
 
-// the requests that wait for a decision come first
-const statusFilters = ['requested', 'approved', 'rejected', 'all'];
+const statusFilters = ['all', 'requested', 'approved', 'rejected'];
 
 function emptyTitle(status) {
   if (status === 'all') return 'No return requests yet';
@@ -22,6 +22,7 @@ export function ReturnsPage() {
   const { user, authStatus, authorizedRequest } = useShop();
   // the API only sends the product ID of a return, the card name comes from the shop
   const { cards } = useCatalog();
+  // the page opens with the requests that wait for a decision
   const [status, setStatus] = useState('requested');
   const [resource, setResource] = useState({ status: 'loading', returns: [] });
   const [reload, setReload] = useState(0);
@@ -81,10 +82,7 @@ export function ReturnsPage() {
   }
 
   if (authStatus === 'loading') return <Loading>Checking staff access...</Loading>;
-  if (!isSalesManager) return <section className="page empty">
-    <h1>Sales manager access required</h1><p>Sign in with a sales manager account to open this page.</p>
-    {!user && <Link className="secondary" to="/sign-in" state={{ from: '/returns' }}>Sign in</Link>}
-  </section>;
+  if (!isSalesManager) return <AccessRequired role="Sales manager" />;
 
   // the API sends every request (newest first), the filter buttons only choose which ones are shown
   const shown = status === 'all' ? resource.returns : resource.returns.filter(item => item.status === status);
@@ -105,7 +103,7 @@ export function ReturnsPage() {
         <thead><tr>
           <th scope="col">Return</th><th scope="col">Requested on</th><th scope="col">Order</th><th scope="col">Customer</th>
           <th scope="col">Card</th><th scope="col" className="number">Qty</th><th scope="col" className="number">Paid per card</th>
-          <th scope="col" className="number">Refund</th><th scope="col">Reason</th><th scope="col">Status</th><th scope="col">Action</th>
+          <th scope="col" className="number">Refund</th><th scope="col">Reason</th><th scope="col">Status</th><th scope="col">Actions</th>
         </tr></thead>
         <tbody>
           {shown.map(item => <tr key={item.id}>

@@ -27,7 +27,7 @@ export function App() {
 
 function ShopApp() {
   const location = useLocation();
-  const { message, sessionError, user } = useShop();
+  const { message, sessionError } = useShop();
   const [bagOpen, setBagOpen] = useState(false);
   const [filters, setFilters] = useState({ query: '', rarity: 'all', sort: 'popular', descriptions: false });
 
@@ -71,10 +71,6 @@ function ShopApp() {
         <Brand />
         <p>CS 308 student project, not affiliated with Nintendo or The Pokémon Company. Card images belong to their owners; prices and stock are sample values.</p>
         <a className="art-credit" href="https://tcgdex.dev">Card data: TCGdex</a>
-        {/* My orders is in the header now, so only the staff link is left here */}
-        {user?.role === 'product_manager' && <nav className="footer-links" aria-label="More pages">
-          <Link to="/manage">Staff: manage products</Link>
-        </nav>}
       </div>
     </footer>
     <CartDialog open={bagOpen} onClose={() => setBagOpen(false)} />
