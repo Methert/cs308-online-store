@@ -8,6 +8,8 @@ const {
   createDataCrypto,
   encryptUserData,
   decryptUser,
+  encryptOrderAddress,
+  decryptOrderAddress,
   isEncryptedText,
   isEncryptedFile,
 } = require('../src/utils/dataCrypto');
@@ -308,8 +310,24 @@ describe('npm run db:encrypt (data stored before encryption)', () => {
   });
   afterEach(() => fs.rmSync(invoiceDir, { recursive: true, force: true }));
 
+  const ORDERED_AT = new Date('2026-12-01T12:00:00Z');
+
   function oldData() {
     const db = fakeUserTable();
+    const orders = [
+      { id: 1, deliveryAddress: 'Tuzla', updatedAt: ORDERED_AT },
+      { id: 2, deliveryAddress: encryptOrderAddress('Kadikoy'), updatedAt: ORDERED_AT },
+    ];
+    db.orders = orders;
+    db.order = {
+      findMany: async () => orders.map((order) => ({ ...order })),
+      update: async ({ where, data }) =>
+        Object.assign(
+          orders.find((order) => order.id === where.id),
+          { updatedAt: new Date() }, // like @updatedAt in the schema
+          data,
+        ),
+    };
     db.rows.set(1, { id: 1, taxId: '12345678901', homeAddress: 'Tuzla' });
     db.rows.set(2, { id: 2, taxId: null, homeAddress: 'Kadikoy' });
     db.rows.set(3, encryptUserData({ id: 3, taxId: '98765432109', homeAddress: null }));
@@ -324,7 +342,8 @@ describe('npm run db:encrypt (data stored before encryption)', () => {
 
     const result = await encryptExistingData(db, { apply: false, invoiceDir, dataCrypto });
 
-    expect(result).toEqual({ users: 2, pdfs: 1 });
+    expect(result).toEqual({ users: 2, orders: 1, pdfs: 1 });
+    expect(db.orders[0].deliveryAddress).toBe('Tuzla');
     expect(db.rows.get(1).taxId).toBe('12345678901');
   });
 
@@ -332,6 +351,7 @@ describe('npm run db:encrypt (data stored before encryption)', () => {
     const db = oldData();
     const dataCrypto = createDataCrypto(KEY);
     const before3 = db.rows.get(3).taxId;
+    const beforeOrder2 = db.orders[1].deliveryAddress;
 
     await encryptExistingData(db, { apply: true, invoiceDir, dataCrypto });
 
@@ -340,12 +360,16 @@ describe('npm run db:encrypt (data stored before encryption)', () => {
     expect(db.rows.get(2).taxId).toBeNull();
     expect(decryptUser(db.rows.get(2)).homeAddress).toBe('Kadikoy');
     expect(db.rows.get(3).taxId).toBe(before3);
+    expect(isEncryptedText(db.orders[0].deliveryAddress)).toBe(true);
+    expect(decryptOrderAddress(db.orders[0].deliveryAddress)).toBe('Tuzla');
+    expect(db.orders[0].updatedAt).toEqual(ORDERED_AT);
+    expect(db.orders[1].deliveryAddress).toBe(beforeOrder2);
     for (const name of ['INV-1.pdf', 'INV-2.pdf']) {
       const stored = fs.readFileSync(path.join(invoiceDir, name));
       expect(dataCrypto.decryptFile(stored).equals(PDF)).toBe(true);
     }
     const again = await encryptExistingData(db, { apply: false, invoiceDir, dataCrypto });
-    expect(again).toEqual({ users: 0, pdfs: 0 });
+    expect(again).toEqual({ users: 0, orders: 0, pdfs: 0 });
   });
 });
 

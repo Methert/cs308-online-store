@@ -178,7 +178,7 @@ LOAD_DATABASE_URL=postgres://postgres:postgres@localhost:55432/postgres npm run 
 | `npm run test:db`          | Checks the database rules on an in-memory PostgreSQL (no setup)         |
 | `npm run test:concurrency` | Last-card race through the real order API (needs a local PostgreSQL)    |
 | `npm run test:load`        | Customers, product manager and sales manager at once (local PostgreSQL) |
-| `npm run db:encrypt`       | Encrypts tax IDs, addresses and invoice PDFs stored before encryption   |
+| `npm run db:encrypt`       | Encrypts tax IDs, addresses and invoice PDFs stored as plain text       |
 | `npm run setup`            | Creates `.env` if it does not exist                                     |
 | `npm run db:local`         | Starts the local development database                                   |
 | `npm run db:migrate`       | Applies pending migrations (`prisma migrate deploy`)                    |
@@ -815,6 +815,7 @@ Available helpers: `authenticate` (login required, sets `req.user`), `optionalAu
 | Security headers (helmet) and CORS limited to our frontend                                           | `app.js`                                       |
 | The server refuses to start with a missing or weak setting (`JWT_SECRET` < 32 chars)                 | `config/env.js`                                |
 | Customer tax ID and home address are stored encrypted (AES-256-GCM); the API decrypts them           | `utils/dataCrypto.js`, `user.repository.js`    |
+| The delivery address of an order is stored encrypted too                                             | `utils/dataCrypto.js`, `routes/orders.routes.js` |
 | Invoice PDFs are stored encrypted on disk and decrypted only for the customer and managers           | `invoice.service.js`, `invoiceList.service.js` |
 | Support chat files are stored encrypted on disk and decrypted only for the people of the chat        | `services/supportAttachment.service.js`        |
 | Card numbers: only the last 4 digits and an HMAC are kept                                            | `routes/orders.routes.js`                      |
@@ -822,9 +823,11 @@ Available helpers: `authenticate` (login required, sets `req.user`), `optionalAu
 
 ### Encryption at rest (requirement 17)
 
-Customer tax IDs (`users.tax_id`), home addresses (`users.home_address`) and invoice PDFs (`public/invoices/`) are encrypted with AES-256-GCM, a new random IV per value. Anyone who reads the database or the invoice folder directly only sees `enc:v1:...` or unreadable bytes; the column name is bound to each value, so a tax ID copied into the address column does not decrypt.
+Customer tax IDs (`users.tax_id`), home addresses (`users.home_address`), delivery addresses of orders (`orders.delivery_address`) and invoice PDFs (`public/invoices/`) are encrypted with AES-256-GCM, a new random IV per value. Anyone who reads the database or the invoice folder directly only sees `enc:v1:...` or unreadable bytes; the column name is bound to each value, so a tax ID copied into the address column does not decrypt.
 
 - The key is `DATA_ENCRYPTION_KEY` in `.env` (32 random bytes, base64), never in git. `npm run setup` makes one for a new local `.env`. Everyone using the same database needs the **same** key: for the shared Supabase database ask Ahmet. A lost key means the encrypted data cannot be read again.
 - `user.repository.js` encrypts on write and decrypts on read, so services and API answers are unchanged. The invoice list, the agent's customer view and `GET /api/invoices/:id/pdf` decrypt only after the usual role and owner checks.
+- `orders.routes.js` encrypts the delivery address at checkout. Code that reads `orders.delivery_address` must pass the order through `decryptOrder` (or the value through `decryptOrderAddress`); the orders API, the delivery list, invoices and the agent's customer view already do. The SQL view `delivery_list` shows the encrypted value.
 - Without a key (local development) new values are stored as plain text; production refuses to start without one. A value that cannot be decrypted reads as empty, never as the ciphertext, and a PDF that cannot be decrypted gives 500 instead of a broken file.
+- After pulling this change, restart the API: an older version shows new orders' addresses as `enc:v1:...`.
 - Rows and PDFs from before encryption are still read. `npm run db:encrypt` shows how many are still plain; `npm run db:encrypt -- --apply` encrypts them. It skips encrypted values, so it is safe to run again.

@@ -27,6 +27,8 @@ const { parseId }           = require('../validators/common');
 const { placeOrderSchema, returnRequestSchema } = require('../validators/order.schemas');
 // The sales manager's discount (added by Berat, Sprint 6): the customer pays the discounted price.
 const { discountedPrice }   = require('../utils/pricing');
+// The delivery address is encrypted in the database (req. 17); the customer sees plain text.
+const { encryptOrderAddress, decryptOrder } = require('../utils/dataCrypto');
 
 // Same test cards the frontend checkout page declines (req. 15).
 const DECLINED_CARDS = {
@@ -123,7 +125,7 @@ function createOrderRouter({ prisma, authenticate, requireRole, config, invoiceL
           userId:          req.user.id,
           status:          'processing',
           totalPrice,
-          deliveryAddress,
+          deliveryAddress: encryptOrderAddress(deliveryAddress),
           items: {
             create: cart.items.map((item) => ({
               productId: item.product.id,
@@ -152,7 +154,8 @@ function createOrderRouter({ prisma, authenticate, requireRole, config, invoiceL
 
       await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
 
-      return newOrder;
+      // Plain again for the answer and the invoice.
+      return decryptOrder(newOrder);
     });
 
     // Fire-and-forget: invoice generation and email do not delay the HTTP response.
@@ -173,7 +176,7 @@ function createOrderRouter({ prisma, authenticate, requireRole, config, invoiceL
       include: ORDER_INCLUDE,
       orderBy: { createdAt: 'desc' },
     });
-    res.json({ data: { orders } });
+    res.json({ data: { orders: orders.map((order) => decryptOrder(order)) } });
   });
 
   // GET /api/orders/:id
@@ -181,7 +184,7 @@ function createOrderRouter({ prisma, authenticate, requireRole, config, invoiceL
     const id    = parseOrderId(req.params.id);
     const order = await prisma.order.findUnique({ where: { id }, include: ORDER_INCLUDE });
     if (!order || order.userId !== req.user.id) throw new AppError(404, 'Order not found');
-    res.json({ data: order });
+    res.json({ data: decryptOrder(order) });
   });
 
   // GET /api/orders/:id/invoice  – customer's own invoice (req. 4)
@@ -241,7 +244,7 @@ function createOrderRouter({ prisma, authenticate, requireRole, config, invoiceL
       return tx.order.findUnique({ where: { id } });
     });
 
-    res.json({ data: updated });
+    res.json({ data: decryptOrder(updated) });
   });
 
   // POST /api/orders/:id/return  – within 30 days of delivery (req. 16)

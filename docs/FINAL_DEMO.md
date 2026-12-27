@@ -8,7 +8,7 @@ Every requirement is shown at the Final Demo. Grades are individual, so everyone
 
 1. After the last pull request is merged, on the demo laptop: `git pull` on `dev`, `npm install` in `backend` and `frontend`.
 2. `backend/.env` must have the team's `DATA_ENCRYPTION_KEY` (the same key as everyone else; never in git) and the Mailtrap SMTP settings.
-3. **Tell the team first, then reset the dev database** in `backend`: `npm run db:migrate`, `npm run db:seed -- --fresh-demo`, then `npm run db:encrypt` (it must say 0 users and 0 PDFs left; otherwise run `npm run db:encrypt -- --apply`).
+3. **Tell the team first, then reset the dev database** in `backend`: `npm run db:migrate`, `npm run db:seed -- --fresh-demo`, then `npm run db:encrypt` (it must say 0 users, 0 orders and 0 PDFs left; otherwise run `npm run db:encrypt -- --apply`).
    - The seed puts every card's price and stock back, ends every discount and brings back removed cards. It throws away the changes teammates made while testing, so nobody tests on dev after this.
    - It also resets the demo accounts. `--fresh-demo` replaces the demo orders and chats below with new ones dated from today: the older ones are past the 30-day return window or were used while testing. Nothing is deleted; the old orders stay in the history and the old chats are closed.
    - Run it on the demo laptop: invoice PDFs and chat photos are files on that computer, not in the database.
@@ -114,7 +114,7 @@ Order numbers depend on the database, so the script refers to orders by state. O
 ### 10. Security and stability (Ahmet, Kerem): requirements 17, 18
 
 - Passwords are bcrypt hashes; card numbers are kept as the last four digits and an HMAC.
-- Tax IDs, home addresses and invoice PDFs are encrypted at rest: show a `users` row in Supabase (`enc:v1:...`) next to the profile page showing the same address in plain text.
+- Tax IDs, home and delivery addresses and invoice PDFs are encrypted at rest: show a `users` row in Supabase (`enc:v1:...`) next to the profile page showing the same address in plain text.
 - Role separation: every staff route is tested with every role (`tests/roleSeparation.test.js`).
 - `npm run test:concurrency`: five customers buy the last copy at once; exactly one wins.
 - `npm run test:load`: customers order while the product manager moves shipments and the sales manager changes discounts; stock, prices and statuses stay consistent. It found a deadlock between parallel orders, which was fixed (`backend/README.md`, "Load test").

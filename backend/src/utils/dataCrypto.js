@@ -1,7 +1,8 @@
 // Encryption of personal data at rest (requirement 17).
 //
 // What is encrypted:
-//   - users.tax_id and users.home_address: stored as "enc:v1:<iv>:<tag>:<ciphertext>" (base64)
+//   - users.tax_id, users.home_address and orders.delivery_address: stored as
+//     "enc:v1:<iv>:<tag>:<ciphertext>" (base64)
 //   - invoice PDFs on disk (public/invoices): stored as "PEKOENC1" + iv + tag + ciphertext
 // Passwords are bcrypt hashes and card numbers are HMACs already; those cannot be read back.
 //
@@ -134,11 +135,31 @@ function decryptUser(user, dataCrypto = getDataCrypto()) {
   return result;
 }
 
+// The delivery address of an order is the customer's address too, so it is encrypted the same way.
+const ORDER_ADDRESS_FIELD = 'orders.delivery_address';
+
+function encryptOrderAddress(address, dataCrypto = getDataCrypto()) {
+  return dataCrypto.encryptText(address, ORDER_ADDRESS_FIELD);
+}
+
+function decryptOrderAddress(address, dataCrypto = getDataCrypto()) {
+  return dataCrypto.decryptText(address, ORDER_ADDRESS_FIELD);
+}
+
+// Decrypts the delivery address of an order read from the database (only if it was selected).
+function decryptOrder(order, dataCrypto = getDataCrypto()) {
+  if (!order || !('deliveryAddress' in order)) return order;
+  return { ...order, deliveryAddress: decryptOrderAddress(order.deliveryAddress, dataCrypto) };
+}
+
 module.exports = {
   createDataCrypto,
   getDataCrypto,
   encryptUserData,
   decryptUser,
+  encryptOrderAddress,
+  decryptOrderAddress,
+  decryptOrder,
   isEncryptedText,
   isEncryptedFile,
   parseKey,

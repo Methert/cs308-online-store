@@ -1,4 +1,4 @@
-const { decryptUser } = require('../utils/dataCrypto');
+const { decryptUser, decryptOrder } = require('../utils/dataCrypto');
 const { createWishlistRepository } = require('./wishlist.repository');
 const { toWishListItem } = require('../services/wishlist.service');
 
@@ -125,10 +125,10 @@ function createSupportRepository(prisma) {
       ]);
 
       return {
-        // The home address is stored encrypted (requirement 17); the agent sees it in plain text.
+        // Addresses are stored encrypted (requirement 17); the agent sees them in plain text.
         profile: decryptUser(storedProfile),
         cart: cart?.items ?? [],
-        orders,
+        orders: orders.map((order) => decryptOrder(order)),
         // Exactly what the customer sees on their wish list page (newest first, removed cards
         // left out, the cost never included).
         wishlist: wishlist.map(toWishListItem),
