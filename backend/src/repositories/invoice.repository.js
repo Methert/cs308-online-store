@@ -1,7 +1,7 @@
 // Reads the invoices table for the managers' invoice list (requirements 11 and 12) and for the
 // customer's own invoices.
 // The invoices themselves are created by Kerem's invoice.service.js after each order.
-const { decryptUser } = require('../utils/dataCrypto');
+const { decryptUser, decryptOrder } = require('../utils/dataCrypto');
 
 const WITH_ORDER = {
   order: {
@@ -14,10 +14,12 @@ const WITH_ORDER = {
   },
 };
 
-// The customer's tax ID is stored encrypted (requirement 17); invoices show it in plain text.
+// The customer's tax ID and the delivery address are stored encrypted (requirement 17); invoices
+// show them in plain text.
 function withPlainCustomer(invoice) {
-  if (!invoice?.order?.user) return invoice;
-  return { ...invoice, order: { ...invoice.order, user: decryptUser(invoice.order.user) } };
+  if (!invoice?.order) return invoice;
+  const order = decryptOrder(invoice.order);
+  return { ...invoice, order: { ...order, user: decryptUser(order.user) } };
 }
 
 // from: first moment to include; to: first moment NOT included (the day after the last day).
@@ -84,8 +86,8 @@ function createInvoiceRepository(prisma) {
     },
 
     // One invoice looked up by its order (for the customer's own invoice view, req. 4).
-    findByOrderId(orderId) {
-      return prisma.invoice.findUnique({
+    async findByOrderId(orderId) {
+      const invoice = await prisma.invoice.findUnique({
         where: { orderId },
         include: {
           order: {
@@ -106,6 +108,7 @@ function createInvoiceRepository(prisma) {
           },
         },
       });
+      return withPlainCustomer(invoice);
     },
   };
 }

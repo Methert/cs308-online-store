@@ -2,6 +2,7 @@
 //   npm run db:encrypt            show what would change, change nothing
 //   npm run db:encrypt -- --apply encrypt it
 // - users.tax_id and users.home_address that are still plain text
+// - orders.delivery_address that is still plain text
 // - invoice PDFs in public/invoices that are still plain PDFs
 // Values that are already encrypted are skipped, so running it again is safe.
 // Needs DATA_ENCRYPTION_KEY in .env: the same key the API uses.
@@ -13,6 +14,7 @@ const { createPrismaClient } = require('../src/db/prisma');
 const {
   getDataCrypto,
   encryptUserData,
+  encryptOrderAddress,
   isEncryptedText,
   isEncryptedFile,
 } = require('../src/utils/dataCrypto');
@@ -31,6 +33,14 @@ async function findPlainUsers(prisma) {
   );
 }
 
+// Orders whose delivery address is still plain text.
+async function findPlainOrders(prisma) {
+  const orders = await prisma.order.findMany({
+    select: { id: true, deliveryAddress: true, updatedAt: true },
+  });
+  return orders.filter((order) => !isEncryptedText(order.deliveryAddress));
+}
+
 function findPlainPdfs(invoiceDir) {
   if (!fs.existsSync(invoiceDir)) return [];
   return fs
@@ -42,6 +52,7 @@ function findPlainPdfs(invoiceDir) {
 
 async function encryptExistingData(prisma, { apply, invoiceDir = INVOICE_DIR, dataCrypto }) {
   const users = await findPlainUsers(prisma);
+  const orders = await findPlainOrders(prisma);
   const pdfs = findPlainPdfs(invoiceDir);
   if (apply) {
     for (const user of users) {
@@ -51,6 +62,16 @@ async function encryptExistingData(prisma, { apply, invoiceDir = INVOICE_DIR, da
       );
       await prisma.user.update({ where: { id: user.id }, data });
     }
+    for (const order of orders) {
+      await prisma.order.update({
+        where: { id: order.id },
+        data: {
+          deliveryAddress: encryptOrderAddress(order.deliveryAddress, dataCrypto),
+          // Kept: the order itself did not change.
+          updatedAt: order.updatedAt,
+        },
+      });
+    }
     for (const file of pdfs) {
       // Written to a temporary file first, so a crash never leaves half a PDF.
       const temp = `${file}.tmp`;
@@ -58,7 +79,7 @@ async function encryptExistingData(prisma, { apply, invoiceDir = INVOICE_DIR, da
       fs.renameSync(temp, file);
     }
   }
-  return { users: users.length, pdfs: pdfs.length };
+  return { users: users.length, orders: orders.length, pdfs: pdfs.length };
 }
 
 async function main() {
@@ -74,8 +95,10 @@ async function main() {
   try {
     const result = await encryptExistingData(prisma, { apply, dataCrypto });
     const verb = apply ? 'Encrypted' : 'Would encrypt';
-    console.log(`${verb}: ${result.users} users, ${result.pdfs} invoice PDFs.`);
-    if (!apply && (result.users || result.pdfs)) {
+    console.log(
+      `${verb}: ${result.users} users, ${result.orders} orders, ${result.pdfs} invoice PDFs.`,
+    );
+    if (!apply && (result.users || result.orders || result.pdfs)) {
       console.log('Run again with --apply to do it.');
     }
   } finally {

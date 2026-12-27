@@ -40,7 +40,7 @@ Ticked rows have their pages, API and database rules on `dev`. What is left, wit
   - signed-in customers cannot open files in the widget, because the request has no sign-in token (Yavuz);
   - the end-to-end test with a guest, a customer and an agent (Can).
 - **16:** the returns screen shows the price paid per card (#100). Still open: when one sales manager's email fails, the others are not notified (#56, Kerem).
-- **17:** passwords use bcrypt, card numbers are kept only as the last four digits and an HMAC, and customer tax IDs, home addresses, invoice PDFs and chat files are encrypted at rest (AES-256-GCM, `DATA_ENCRYPTION_KEY`). Checked on the dev database on 23 December: no plain tax ID or address is left. The delivery address on an order is not encrypted.
+- **17:** passwords use bcrypt, card numbers are kept only as the last four digits and an HMAC, and customer tax IDs, home addresses, delivery addresses of orders, invoice PDFs and chat files are encrypted at rest (AES-256-GCM, `DATA_ENCRYPTION_KEY`). Checked on the dev database on 23 December: no plain tax ID or address is left. Orders from before the delivery address was encrypted (27 December) need `npm run db:encrypt -- --apply` once (Ahmet).
 - **18:** the last-card race (`npm run test:concurrency`) and a load test with customers, product manager and sales manager at once (`npm run test:load`) pass on PostgreSQL; results are in `backend/README.md`.
 
 The Final Demo run-through is in [FINAL_DEMO.md](FINAL_DEMO.md).

@@ -66,6 +66,13 @@ function createFakeShopPrisma() {
         db.products.get(productId).stockQuantity += quantity;
         return 1;
       }
+      if (sql.startsWith('UPDATE orders') && sql.includes("'cancelled'")) {
+        const [id, userId] = values;
+        const order = db.orders.find((o) => o.id === id && o.userId === userId);
+        if (order?.status !== 'processing') return 0;
+        order.status = 'cancelled';
+        return 1;
+      }
       if (sql.startsWith('UPDATE return_requests')) {
         const [status, reviewedBy, id] = values;
         // Like the database: the "only while still requested" condition counts only when the
@@ -182,6 +189,11 @@ function createFakeShopPrisma() {
           return item;
         });
         return { ...order, items };
+      },
+      async findMany({ where }) {
+        return db.orders
+          .filter((o) => o.userId === where.userId)
+          .map((o) => ({ ...o, items: db.orderItems.filter((i) => i.orderId === o.id) }));
       },
       async findUnique({ where }) {
         const order = db.orders.find((o) => o.id === where.id);

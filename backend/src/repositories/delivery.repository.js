@@ -11,6 +11,8 @@
 // The ${...} values in $queryRaw are sent as parameters, never pasted into the SQL, so this is
 // safe from SQL injection.
 
+const { decryptOrder, decryptOrderAddress } = require('../utils/dataCrypto');
+
 const STEP = { processing: 0, in_transit: 1, delivered: 2 };
 
 /**
@@ -39,7 +41,8 @@ function toDelivery(row) {
     quantity: row.quantity,
     // DECIMAL comes back as a Decimal object; the API sends plain numbers like the products API.
     totalPrice: Number(row.totalPrice),
-    deliveryAddress: row.deliveryAddress,
+    // Stored encrypted (requirement 17); the product manager needs it to send the cards.
+    deliveryAddress: decryptOrderAddress(row.deliveryAddress),
     status: row.status,
     completed: row.completed,
     orderedAt: row.orderedAt,
@@ -65,7 +68,7 @@ function toShipment(shipment) {
     distributor: { id: shipment.distributor.id, name: shipment.distributor.name },
     status: shipment.status,
     completed: shipment.status === 'delivered',
-    deliveryAddress: shipment.order.deliveryAddress,
+    deliveryAddress: decryptOrderAddress(shipment.order.deliveryAddress),
     orderedAt: shipment.order.createdAt,
     updatedAt: shipment.updatedAt,
     totalPrice: Math.round(items.reduce((sum, item) => sum + item.totalPrice, 0) * 100) / 100,
@@ -264,8 +267,8 @@ function createDeliveryRepository(prisma) {
       });
     },
 
-    getOrder(id) {
-      return prisma.order.findUnique({
+    async getOrder(id) {
+      const order = await prisma.order.findUnique({
         where: { id },
         select: {
           id: true,
@@ -277,6 +280,7 @@ function createDeliveryRepository(prisma) {
           updatedAt: true,
         },
       });
+      return decryptOrder(order);
     },
   };
 }

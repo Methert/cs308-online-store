@@ -13,6 +13,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { writeInvoicePdf: defaultWriteInvoicePdf } = require('../src/services/invoice.service');
 const { createShipmentsForOrder } = require('../src/db/shipments');
+const { encryptOrderAddress, decryptOrder } = require('../src/utils/dataCrypto');
 
 const INVOICE_DIR = path.join(__dirname, '..', 'public', 'invoices');
 
@@ -97,7 +98,7 @@ async function ensureInvoicePdf(prisma, key, writeInvoicePdf = defaultWriteInvoi
   });
   const invoice = payment.order.invoice;
   if (!invoice || !needsPdf(invoice)) return false;
-  const { pdfPath } = await writeInvoicePdf(payment.order, invoice.invoiceNumber);
+  const { pdfPath } = await writeInvoicePdf(decryptOrder(payment.order), invoice.invoiceNumber);
   await prisma.invoice.update({ where: { id: invoice.id }, data: { pdfPath } });
   return true;
 }
@@ -111,7 +112,8 @@ async function createDemoOrder(prisma, customer, order) {
         userId: customer.id,
         status: order.status,
         totalPrice: order.totalPrice,
-        deliveryAddress: customer.homeAddress,
+        // Stored encrypted, like the API does (requirement 17).
+        deliveryAddress: encryptOrderAddress(customer.homeAddress),
         createdAt: order.createdAt,
         items: { create: order.items },
         payment: {
