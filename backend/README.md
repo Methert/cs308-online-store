@@ -2,7 +2,7 @@
 
 Node.js backend for the CS 308 online store. The database is Supabase (PostgreSQL), accessed through [Prisma](https://www.prisma.io) 7. The API uses Express 5.
 
-Ready so far: project skeleton, database connection, authentication (`/api/auth/*`), role checks, cart and orders (`/api/cart`, `/api/orders`), products and categories (`/api/products`, `/api/categories`), deliveries and order status (`/api/deliveries`, `PATCH /api/orders/:id/status`), profile update (`PATCH /api/auth/me`), wish list (`/api/wishlist`), discounts (`PATCH /api/products/:id/discount`), invoice list (`/api/invoices`), 550+ unit tests.
+Ready so far: project skeleton, database connection, authentication (`/api/auth/*`), role checks, cart and orders (`/api/cart`, `/api/orders`), products and categories (`/api/products`, `/api/categories`), deliveries and order status (`/api/deliveries`, `PATCH /api/orders/:id/status`), profile update (`PATCH /api/auth/me`), wish list (`/api/wishlist`), prices and discounts (`PATCH /api/products/:id/price`, `PATCH /api/products/:id/discount`), invoice list (`/api/invoices`), 550+ unit tests.
 
 ## Requirements
 
@@ -536,6 +536,35 @@ The update runs with the order row locked, so a status change and a customer's c
 
 A card can be **reviewed** (`POST /api/reviews`) and **returned** (`POST /api/orders/:id/return`) once its own shipment is delivered, even while another distributor's shipment of the same order is still on the way. A return without `items` asks for every delivered card; naming a card that has not arrived gives `409 Order item N has not been delivered yet`. Cards with no shipment use the order's status.
 
+A card bought at a discount is reviewed exactly like any other card: the price paid plays no part, and a later price or discount change does not matter (tested in `tests/pricingFlow.test.js`).
+
+### Return requests in My orders
+
+`GET /api/orders` and `GET /api/orders/:id` give every card (`items[]`) its `returnRequests`, oldest first (`[]` when none):
+
+```json
+{
+  "id": 501,
+  "quantity": 2,
+  "unitPrice": "80",
+  "returnRequests": [
+    {
+      "id": 12,
+      "quantity": 1,
+      "status": "approved",
+      "refundAmount": "80",
+      "reason": "Bent corner",
+      "createdAt": "2026-12-20T10:00:00.000Z",
+      "reviewedAt": "2026-12-21T09:30:00.000Z"
+    }
+  ]
+}
+```
+
+- `status` is `requested` (waiting for the sales manager), `approved` (refunded) or `rejected`; `reviewedAt` is when it was decided (`null` while `requested`).
+- Cards that can still be returned: `quantity` minus the quantities of the `requested` and `approved` requests (a rejected request gives its cards back to the customer). The shop uses the same rule when the customer asks.
+- `refundAmount` is text like the other money fields; use `Number(...)`.
+
 ### Refunds use the price actually paid
 
 Requirement 16. The refund of a return request is `order_items.unit_price × quantity`: the price after the discount **at the time of the order**, stored at checkout. Changing the price or the discount later does not change any refund. Example: bought 2 cards at 100 with 20% off (paid 80 each); today the card is 120 with 50% off; the refund is still 2 × 80 = 160.
@@ -601,6 +630,32 @@ Requirement 11. `PATCH /api/products/:id/discount` with `{ "discountPercent": 20
 - When the discount goes **up**, every customer with the card on their wish list gets an email with the old and new price. The same or a lower value sends nothing. `usersNotified` is how many customers have it on their list; `emailsSent` is how many emails really went out (`0` when SMTP is not set up).
 - Emails use the same settings as the invoice email: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`. Without `SMTP_HOST` nothing is sent. One failed email does not stop the others or the discount.
 - A removed product gives `409`; an unknown one `404`. The product manager cannot set discounts.
+
+### Prices (sales manager)
+
+Requirement 11: the sales manager sets the prices. `PATCH /api/products/:id/price` with `{ "price": 25 }`: the price **before** the discount, more than 0, at most 2 decimals. Only `sales_manager` (the product manager, customers and support agents get `403`).
+
+```json
+{
+  "data": {
+    "product": {
+      "id": 5,
+      "price": 25,
+      "discountPercent": 20,
+      "discountedPrice": 20,
+      "cost": 10,
+      "...": "..."
+    },
+    "previousPrice": 22.5
+  }
+}
+```
+
+- A discount on the card stays and applies to the new price (25 with 20% off = 20).
+- Only **new** orders pay the new price. Every order line keeps the price it was bought for (`order_items.unit_price`), so older invoices, revenue and refunds do not change.
+- Nobody is emailed: wish-list emails are only for discounts.
+- Errors: `400` (missing, `0`, negative, 3 decimals, text, unknown field), `404` unknown product, `409` removed product.
+- The product manager still sends `price` when adding a card (`POST /api/products`). After that, the sales page changes it with this endpoint.
 
 ## Invoice API (managers and customers)
 
