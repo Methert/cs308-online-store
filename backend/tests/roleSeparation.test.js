@@ -38,6 +38,8 @@ const MANAGER_ROUTES = [
   // Discounts and invoices (Sprint 6). Since Sprint 5 Review a customer may open an invoice too
   // (only their own; another customer's answers 404, see invoices.customer.test.js).
   ['patch', '/api/products/1/discount', [SM]],
+  // The sales manager sets the prices (Sprint 6, requirement 11).
+  ['patch', '/api/products/1/price', [SM]],
   ['get', '/api/invoices?from=2026-12-01&to=2026-12-31', [SM, PM]],
   ['get', '/api/invoices/1', [SM, PM, CUSTOMER]],
   ['get', '/api/invoices/1/pdf', [SM, PM, CUSTOMER]],

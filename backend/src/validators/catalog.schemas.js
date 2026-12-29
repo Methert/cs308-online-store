@@ -294,6 +294,21 @@ const discountSchema = z.strictObject(
   { error: (issue) => unknownFieldMessage(issue) },
 );
 
+// PATCH /api/products/:id/price   (sales manager, requirement 11)
+//   { "price": 129.9 }  -> the card's price before any discount
+// More than 0, so a card is never given away by a typo; at most 2 decimals like the column.
+const priceSchema = z.strictObject(
+  {
+    price: z
+      .number({ error: 'price is required and must be a number' })
+      .positive('price must be more than 0')
+      .max(MAX_MONEY, 'price is too large')
+      .refine(hasAtMostTwoDecimals, { error: 'price can have at most 2 decimals' })
+      .transform((value) => Math.round(value * 100) / 100),
+  },
+  { error: (issue) => unknownFieldMessage(issue) },
+);
+
 // --- Request bodies: categories ----------------------------------------------
 
 const releaseDate = z
@@ -360,6 +375,7 @@ module.exports = {
   updateStockSchema,
   discountSchema,
   MAX_DISCOUNT_PERCENT,
+  priceSchema,
   createCategorySchema,
   updateCategorySchema,
   parseId,

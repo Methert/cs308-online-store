@@ -318,6 +318,19 @@ Content-Type: application/json
   "discountPercent": 0
 }
 
+### New price for card 1 (sales manager; the price before any discount, only new orders pay it)
+PATCH {{base}}/products/1/price
+Authorization: Bearer {{salesLogin.response.body.data.token}}
+Content-Type: application/json
+
+{
+  "price": 24.9
+}
+
+### My orders: every card has its returnRequests (status requested / approved / rejected)
+GET {{base}}/orders
+Authorization: Bearer {{customerLogin.response.body.data.token}}
+
 ### Invoices of December 2026 (both days included)
 GET {{base}}/invoices?from=2026-12-01&to=2026-12-31
 Authorization: Bearer {{salesLogin.response.body.data.token}}
