@@ -16,6 +16,7 @@
 //   PATCH  /api/products/:id/stock    set the stock, or add/remove copies
 //
 // Sales manager only (requirement 11):
+//   PATCH  /api/products/:id/price    { "price": 129.9 }  -> the price before the discount
 //   PATCH  /api/products/:id/discount { "discountPercent": 20 } -> also emails wish-list users
 const express = require('express');
 const { validateBody } = require('../middleware/validateBody');
@@ -27,6 +28,7 @@ const {
   updateProductSchema,
   updateStockSchema,
   discountSchema,
+  priceSchema,
   parseId,
 } = require('../validators/catalog.schemas');
 
@@ -104,6 +106,11 @@ function createProductRouter({
   );
 
   // --- Sales manager ---------------------------------------------------------
+
+  router.patch('/:id/price', ...salesManagerOnly, validateBody(priceSchema), async (req, res) => {
+    const result = await discountService.setPrice(productId(req), req.body.price);
+    res.status(200).json({ data: result });
+  });
 
   router.patch(
     '/:id/discount',
