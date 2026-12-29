@@ -47,6 +47,21 @@ const ORDER_INCLUDE = {
       review: { select: { id: true, rating: true, commentStatus: true } },
       // Each card's own shipment, so My orders shows every seller's status (requirement 3).
       shipment: { select: { id: true, status: true, distributor: { select: { name: true } } } },
+      // Each card's return requests, oldest first, so My orders can show "Return requested",
+      // "Refunded" or "Return rejected" and how many cards can still be returned (req. 16).
+      // Added by Berat (Sprint 6).
+      returnRequests: {
+        select: {
+          id: true,
+          quantity: true,
+          status: true,
+          refundAmount: true,
+          reason: true,
+          createdAt: true,
+          reviewedAt: true,
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      },
     },
   },
 };
