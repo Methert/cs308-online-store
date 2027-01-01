@@ -1,8 +1,8 @@
 import { expect, test, vi } from 'vitest';
 import { api, failure } from '../test/api-fixture.js';
 import {
-  daysBetween, fetchInvoicePdf, fromServerInvoice, fromServerReturn, fromServerSaleProduct, isDiscount, lastDays, loadRevenue, sumTotals,
-  toDateInput,
+  daysBetween, fetchInvoicePdf, fromServerInvoice, fromServerReturn, fromServerSaleProduct, isDiscount, isPrice, lastDays, loadAllInvoices,
+  loadRevenue, sumTotals, toDateInput,
 } from './sales-api.js';
 import { AUTH_KEY } from './storage.js';
 
@@ -43,6 +43,11 @@ test('a discount is a whole percent from 0 to 90', () => {
   for (const value of ['91', '-5', '2.5', '', 'ten']) expect(isDiscount(value)).toBe(false);
 });
 
+test('a price is more than $0 and has at most 2 decimals', () => {
+  for (const value of ['0.01', '19.99', '22.5', '30', '1234.56', 45]) expect(isPrice(value)).toBe(true);
+  for (const value of ['0', '0.00', '0.001', '-5', '19.999', '', 'ten']) expect(isPrice(value)).toBe(false);
+});
+
 test('a product keeps its discount and the price the customer pays in cents', () => {
   const product = { ...api.products[0], serialNumber: 'PC-151-1', price: 22.5, discountPercent: 20, discountedPrice: 18, isActive: true };
   expect(fromServerSaleProduct(product)).toMatchObject({ id: product.id, serial: 'PC-151-1', price: 2250, discountPercent: 20, salePrice: 1800 });
@@ -59,6 +64,25 @@ test('an invoice from the invoice list gets short names and cents', () => {
     id: 37, number: 'INV-20261203-000087', orderId: 87, orderStatus: 'processing', customerName: 'Demo Customer',
     customerEmail: 'customer@pokeshop.test', total: 3600, createdAt: '2026-12-03T09:12:00.000Z', pdfUrl: null,
   });
+});
+
+test('the invoices of every page come back as one list', async () => {
+  // 250 invoices, the API sends at most 100 of them per page
+  const authorizedRequest = vi.fn(async path => {
+    const query = new URLSearchParams(path.split('?')[1]);
+    const first = (Number(query.get('page')) - 1) * 100 + 1;
+    const invoices = [];
+    for (let id = first; id <= Math.min(first + 99, 250); id++) invoices.push({ id, invoiceNumber: `INV-${id}`, totalPrice: 10 });
+    return { invoices, summary: { count: 250, totalAmount: 2500 }, pagination: { totalPages: 3 } };
+  });
+  const list = await loadAllInvoices(authorizedRequest, { from: '2026-11-01', to: '2026-11-30' });
+  expect(authorizedRequest.mock.calls.map(call => call[0])).toEqual([
+    '/invoices?from=2026-11-01&to=2026-11-30&page=1&limit=100',
+    '/invoices?from=2026-11-01&to=2026-11-30&page=2&limit=100',
+    '/invoices?from=2026-11-01&to=2026-11-30&page=3&limit=100',
+  ]);
+  expect(list.invoices.map(invoice => invoice.id)).toEqual(Array.from({ length: 250 }, (_, index) => index + 1));
+  expect(list).toMatchObject({ count: 250, totalAmount: 250000 });
 });
 
 test('a return request gets short names, the price paid per card and the refund in cents', () => {

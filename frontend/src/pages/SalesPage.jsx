@@ -6,14 +6,25 @@ import { Loading, RequestError } from '../components/RequestState.jsx';
 import { fieldErrors } from '../state/api.js';
 import { money } from '../state/cart.js';
 import { loadCatalog } from '../state/catalog.js';
+import { toDollars } from '../state/inventory.js';
 import { formatDate, statusLabels } from '../state/orders.js';
-import { fetchInvoicePdf, isDiscount, lastDays, loadInvoices, loadSaleProducts, MAX_DISCOUNT, saveDiscount } from '../state/sales-api.js';
+import {
+  fetchInvoicePdf, isDiscount, isPrice, lastDays, loadAllInvoices, loadInvoices, loadSaleProducts, MAX_DISCOUNT, saveDiscount, savePrice,
+} from '../state/sales-api.js';
 import { useShop } from '../state/ShopContext.jsx';
 import './pages.css';
 
 // "1 invoice", "2 invoices"
 function plural(count, word) {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+function priceMessage(product, previousPrice) {
+  if (product.price === previousPrice) return `${product.name}: The price was not changed.`;
+  let text = `${product.name} now costs ${money(product.price)} instead of ${money(previousPrice)}.`;
+  // a discount stays on the card when the price changes
+  if (product.discountPercent > 0) text += ` With ${product.discountPercent}% off customers pay ${money(product.salePrice)}.`;
+  return text;
 }
 
 function discountMessage(product, notification) {
@@ -27,10 +38,10 @@ function discountMessage(product, notification) {
   return text;
 }
 
-// Sales manager screen (Req. 11): discounts on the cards and the invoices of a date range.
+// Sales manager screen (Req. 11): prices and discounts of the cards and the invoices of a date range.
 export function SalesPage() {
   const { user, authStatus } = useShop();
-  const [tab, setTab] = useState('discounts');
+  const [tab, setTab] = useState('prices');
 
   if (authStatus === 'loading') return <Loading>Checking staff access...</Loading>;
   if (user?.role !== 'sales_manager') return <AccessRequired role="Sales manager" />;
@@ -39,25 +50,27 @@ export function SalesPage() {
     <Link className="back-link" to="/">← Back to shop</Link>
     <div className="catalog-heading">
       <div>
-        <h1 id="sales-title">Discounts & invoices</h1>
-        <p>Put cards on discount and look up the invoices of any days.</p>
+        <h1 id="sales-title">Prices & invoices</h1>
+        <p>Change prices, put cards on discount and look up the invoices of any days.</p>
       </div>
     </div>
     <div className="filters tabs" role="group" aria-label="Sales section">
-      <button type="button" aria-pressed={tab === 'discounts'} onClick={() => setTab('discounts')}>Discounts</button>
+      <button type="button" aria-pressed={tab === 'prices'} onClick={() => setTab('prices')}>Prices & discounts</button>
       <button type="button" aria-pressed={tab === 'invoices'} onClick={() => setTab('invoices')}>Invoices</button>
     </div>
-    {tab === 'discounts' ? <DiscountTab /> : <InvoiceTab />}
+    {tab === 'prices' ? <PriceTab /> : <InvoiceTab />}
   </section>;
 }
 
-function DiscountTab() {
+// The price and the discount of a card are saved on their own, each has its own Save button.
+function PriceTab() {
   const { authorizedRequest } = useShop();
   const [products, setProducts] = useState([]);
   const [resource, setResource] = useState({ status: 'loading', error: '' });
   const [reload, setReload] = useState(0);
-  // discount inputs that were changed but not saved yet, by product id
-  const [drafts, setDrafts] = useState({});
+  // price and discount inputs that were changed but not saved yet, by product id
+  const [priceDrafts, setPriceDrafts] = useState({});
+  const [discountDrafts, setDiscountDrafts] = useState({});
   // id of the product that is being saved right now
   const [saving, setSaving] = useState(null);
   const [message, setMessage] = useState('');
@@ -76,31 +89,58 @@ function DiscountTab() {
     return () => controller.abort();
   }, [authorizedRequest, reload]);
 
-  async function save(event, product) {
+  // put the card the server sent back into its row, the text that was typed is not needed any more
+  function showSaved(saved, setDrafts, text) {
+    setProducts(current => current.map(item => (item.id === saved.id ? saved : item)));
+    setDrafts(current => {
+      const next = { ...current };
+      delete next[saved.id];
+      return next;
+    });
+    setError('');
+    setMessage(text);
+    // the shop shows the same cards, so load them again
+    loadCatalog();
+  }
+
+  function showError(product, text) {
+    setError(`${product.name}: ${text}`);
+    setMessage('');
+  }
+
+  async function changePrice(event, product) {
     event.preventDefault();
-    const value = drafts[product.id] ?? String(product.discountPercent);
+    const value = priceDrafts[product.id] ?? toDollars(product.price);
+    if (!isPrice(value)) {
+      showError(product, 'The price must be more than $0 with at most 2 decimals.');
+      return;
+    }
+    setSaving(product.id);
+    try {
+      const { product: saved, previousPrice } = await savePrice(authorizedRequest, product.id, Number(value));
+      showSaved(saved, setPriceDrafts, priceMessage(saved, previousPrice));
+    } catch (err) {
+      showError(product, fieldErrors(err).price ?? err.message);
+      // 409: the card was taken off sale in the meantime, so it leaves the list
+      if (err.status === 409) setReload(count => count + 1);
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function changeDiscount(event, product) {
+    event.preventDefault();
+    const value = discountDrafts[product.id] ?? String(product.discountPercent);
     if (!isDiscount(value)) {
-      setError(`${product.name}: The discount must be a whole number from 0 to ${MAX_DISCOUNT}.`);
-      setMessage('');
+      showError(product, `The discount must be a whole number from 0 to ${MAX_DISCOUNT}.`);
       return;
     }
     setSaving(product.id);
     try {
       const { product: saved, notification } = await saveDiscount(authorizedRequest, product.id, Number(value));
-      setProducts(current => current.map(item => (item.id === saved.id ? saved : item)));
-      setDrafts(current => {
-        const next = { ...current };
-        delete next[product.id];
-        return next;
-      });
-      setError('');
-      setMessage(discountMessage(saved, notification));
-      // the shop shows the same cards, so load them again
-      loadCatalog();
+      showSaved(saved, setDiscountDrafts, discountMessage(saved, notification));
     } catch (err) {
-      setError(`${product.name}: ${fieldErrors(err).discountPercent ?? err.message}`);
-      setMessage('');
-      // 409: the card was taken off sale in the meantime, so it leaves the list
+      showError(product, fieldErrors(err).discountPercent ?? err.message);
       if (err.status === 409) setReload(count => count + 1);
     } finally {
       setSaving(null);
@@ -118,21 +158,29 @@ function DiscountTab() {
     content = <div className="table-wrap">
       <table className="data-table">
         <thead><tr>
-          <th scope="col">Card</th><th scope="col">Serial number</th><th scope="col" className="number">Price</th>
+          <th scope="col">Card</th><th scope="col">Serial number</th><th scope="col">Price</th>
           <th scope="col" className="number">Customer pays</th><th scope="col">Discount</th>
         </tr></thead>
         <tbody>
           {products.map(product => <tr key={product.id}>
             <th scope="row">{product.name}</th>
             <td>{product.serial}</td>
-            <td className="number">{money(product.price)}</td>
+            <td>
+              {/* noValidate: our own message explains a wrong price or discount, not the browser's bubble */}
+              <form className="row-actions" onSubmit={event => changePrice(event, product)} noValidate>
+                <span aria-hidden="true">$</span>
+                <input className="stock-input price-input" type="number" min="0.01" step="0.01" inputMode="decimal" aria-label={`Price for ${product.name} in dollars`}
+                  value={priceDrafts[product.id] ?? toDollars(product.price)}
+                  onChange={event => setPriceDrafts({ ...priceDrafts, [product.id]: event.target.value })} />
+                <button className="small-button" type="submit" disabled={saving === product.id} aria-label={`Save price for ${product.name}`}>Save</button>
+              </form>
+            </td>
             <td className="number">{money(product.salePrice)}</td>
             <td>
-              {/* noValidate: our own message explains a wrong discount, not the browser's bubble */}
-              <form className="row-actions" onSubmit={event => save(event, product)} noValidate>
+              <form className="row-actions" onSubmit={event => changeDiscount(event, product)} noValidate>
                 <input className="stock-input" type="number" min="0" max={MAX_DISCOUNT} step="1" aria-label={`Discount for ${product.name} in percent`}
-                  value={drafts[product.id] ?? String(product.discountPercent)}
-                  onChange={event => setDrafts({ ...drafts, [product.id]: event.target.value })} />
+                  value={discountDrafts[product.id] ?? String(product.discountPercent)}
+                  onChange={event => setDiscountDrafts({ ...discountDrafts, [product.id]: event.target.value })} />
                 <span aria-hidden="true">%</span>
                 <button className="small-button" type="submit" disabled={saving === product.id} aria-label={`Save discount for ${product.name}`}>Save</button>
               </form>
@@ -146,7 +194,7 @@ function DiscountTab() {
   const onDiscount = products.filter(product => product.discountPercent > 0).length;
   return <>
     <div className="toolbar">
-      <h2>Discounts</h2>
+      <h2>Prices & discounts</h2>
       {resource.status === 'ready' && <p className="toolbar-note">{onDiscount} of {plural(products.length, 'card')} on discount</p>}
     </div>
     <p className="save-message" role="status">{message}</p>
@@ -163,10 +211,15 @@ function InvoiceTab() {
   const [reload, setReload] = useState(0);
   // id of the invoice whose PDF is being downloaded
   const [opening, setOpening] = useState(null);
+  // true after a click on "Print list", while the invoices of every page are loaded
+  const [preparing, setPreparing] = useState(false);
+  // the invoices of every page while they are printed, otherwise null
+  const [printed, setPrinted] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
+    setPrinted(null);
     setResource({ status: 'loading', invoices: [], count: 0, totalAmount: 0, totalPages: 1 });
     loadInvoices(authorizedRequest, { ...range, page }, controller.signal)
       .then(result => { if (!controller.signal.aborted) setResource({ status: 'ready', ...result }); })
@@ -176,10 +229,46 @@ function InvoiceTab() {
     return () => controller.abort();
   }, [authorizedRequest, range, page, reload]);
 
+  // the screen has one page of the list, so every page is loaded before printing
+  useEffect(() => {
+    if (!preparing) return;
+    const controller = new AbortController();
+    loadAllInvoices(authorizedRequest, range, controller.signal)
+      .then(result => {
+        if (controller.signal.aborted) return;
+        setPrinted({ status: 'ready', ...result });
+        setPreparing(false);
+      })
+      .catch(err => {
+        if (controller.signal.aborted) return;
+        setError(`The list could not be printed. ${err.message}`);
+        setPreparing(false);
+      });
+    return () => controller.abort();
+  }, [authorizedRequest, range, preparing]);
+
+  // Now the table has every invoice, so the print window can open.
+  // When that window is closed the table shows the open page again.
+  useEffect(() => {
+    if (!printed) return;
+    const showPage = () => setPrinted(null);
+    window.addEventListener('afterprint', showPage);
+    window.print();
+    return () => window.removeEventListener('afterprint', showPage);
+  }, [printed]);
+
   function changeRange(next) {
     setRange(next);
     setPage(1);
     setError('');
+    // the list of the old days is not printed any more
+    setPreparing(false);
+  }
+
+  function printList() {
+    setError('');
+    if (resource.totalPages > 1) setPreparing(true);
+    else window.print();
   }
 
   // save = true downloads the file, otherwise it opens in a new tab to look at it or print it
@@ -205,21 +294,22 @@ function InvoiceTab() {
     }
   }
 
+  const shown = printed ?? resource;
   let list;
-  if (resource.status === 'loading') {
+  if (shown.status === 'loading') {
     list = <Loading>Loading invoices...</Loading>;
-  } else if (resource.status === 'error') {
-    list = <RequestError message={`Invoices could not be loaded. ${resource.error}`} onRetry={() => setReload(count => count + 1)} />;
-  } else if (resource.invoices.length === 0) {
+  } else if (shown.status === 'error') {
+    list = <RequestError message={`Invoices could not be loaded. ${shown.error}`} onRetry={() => setReload(count => count + 1)} />;
+  } else if (shown.invoices.length === 0) {
     list = <div className="empty"><h2>No invoices in these days</h2><p>Every order gets an invoice. Try other days.</p></div>;
   } else {
     // T00:00:00 reads the day in the browser's time zone, so it is not shown as the day before
     list = <>
       <div className="toolbar">
         <p className="toolbar-note">
-          {plural(resource.count, 'invoice')} from {formatDate(`${range.from}T00:00:00`)} to {formatDate(`${range.to}T00:00:00`)}, {money(resource.totalAmount)} in total
+          {plural(shown.count, 'invoice')} from {formatDate(`${range.from}T00:00:00`)} to {formatDate(`${range.to}T00:00:00`)}, {money(shown.totalAmount)} in total
         </p>
-        <button className="secondary no-print" type="button" onClick={() => window.print()}>Print list</button>
+        <button className="secondary no-print" type="button" disabled={preparing} onClick={printList}>{preparing ? 'Preparing...' : 'Print list'}</button>
       </div>
       <div className="table-wrap">
         <table className="data-table">
@@ -228,7 +318,7 @@ function InvoiceTab() {
             <th scope="col" className="number">Total</th><th scope="col" className="no-print">PDF</th>
           </tr></thead>
           <tbody>
-            {resource.invoices.map(invoice => <tr key={invoice.id}>
+            {shown.invoices.map(invoice => <tr key={invoice.id}>
               <th scope="row">{invoice.number}</th>
               <td>{formatDate(invoice.createdAt)}</td>
               <td>#{invoice.orderId}<small className="id-note">{statusLabels[invoice.orderStatus]}</small></td>

@@ -40,7 +40,7 @@ test('a sales manager gets the sales pages and the open page is marked', async (
   api.overrides.set('GET /api/revenue', success({ days: [] }));
   renderShop('/');
   await screen.findByRole('navigation', { name: 'Staff pages' });
-  expect(staffLinks()).toEqual([['Discounts & invoices', '/sales'], ['Return requests', '/returns'], ['Revenue', '/revenue']]);
+  expect(staffLinks()).toEqual([['Prices & invoices', '/sales'], ['Return requests', '/returns'], ['Revenue', '/revenue']]);
   expect(screen.getByRole('link', { name: 'Revenue' }).getAttribute('aria-current')).toBeNull();
   await user.click(screen.getByRole('link', { name: 'Revenue' }));
   expect(await screen.findByRole('heading', { name: 'Revenue and profit' })).toBeTruthy();

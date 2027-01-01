@@ -5,8 +5,9 @@ import { readToken } from './storage.js';
 
 // Everything the sales manager pages (Req. 11 and 16) send to the API or read from it.
 // The endpoints are in backend/README.md and backend/src/routes:
+//   prices            PATCH /api/products/:id/price     { "price": 25 }  (the price before the discount)
 //   discounts         PATCH /api/products/:id/discount  { "discountPercent": 20 }
-//   invoice list      GET   /api/invoices?from=&to=&page=  and GET /api/invoices/:id/pdf
+//   invoice list      GET   /api/invoices?from=&to=&page=&limit=  and GET /api/invoices/:id/pdf
 //   return requests   GET   /api/returns  (every request, newest first, with the price paid per card)
 //                     PATCH /api/returns/:id  { "action": "approve" }  or  { "action": "reject" }
 //   revenue           GET   /api/revenue?from=&to=  (the totals of the range)
@@ -23,6 +24,12 @@ export const returnStatusLabels = {
 
 export function isDiscount(value) {
   return isWholeNumber(value) && Number(value) <= MAX_DISCOUNT;
+}
+
+// more than $0 with at most 2 decimals, "19.999" would be rounded to 20.00
+export function isPrice(value) {
+  const cents = toCents(value);
+  return cents > 0 && cents / 100 === Number(value);
 }
 
 // a Date as "2026-11-03", the format of <input type="date"> and of the API
@@ -54,7 +61,7 @@ export function shortDay(date) {
   return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(new Date(`${date}T00:00:00`));
 }
 
-// --- discounts -------------------------------------------------------------
+// --- prices and discounts --------------------------------------------------
 
 // a product with the discount fields, prices in cents like on the manage page
 export function fromServerSaleProduct(product) {
@@ -75,6 +82,13 @@ export async function loadSaleProducts(authorizedRequest, signal) {
     totalPages = data.pagination?.totalPages ?? 1;
   }
   return products.map(fromServerSaleProduct);
+}
+
+// The price before the discount, a discount stays on the card and is taken from the new price.
+// previousPrice is the price before this change. Orders that were already placed keep their price.
+export async function savePrice(authorizedRequest, productId, price) {
+  const data = await authorizedRequest(`/products/${productId}/price`, { method: 'PATCH', body: { price } });
+  return { product: fromServerSaleProduct(data.product), previousPrice: toCents(data.previousPrice) };
 }
 
 // notification: how many customers have the card on their wish list and how many emails went out
@@ -102,14 +116,24 @@ export function fromServerInvoice(invoice) {
 
 // one page of the invoices between two days (both days included)
 // count and totalAmount are for the whole range, not only this page
-export async function loadInvoices(authorizedRequest, { from, to, page }, signal) {
-  const data = await authorizedRequest(`/invoices?from=${from}&to=${to}&page=${page}`, { signal });
+export async function loadInvoices(authorizedRequest, { from, to, page, limit = 20 }, signal) {
+  const data = await authorizedRequest(`/invoices?from=${from}&to=${to}&page=${page}&limit=${limit}`, { signal });
   return {
     invoices: data.invoices.map(fromServerInvoice),
     count: data.summary.count,
     totalAmount: toCents(data.summary.totalAmount),
     totalPages: data.pagination.totalPages,
   };
+}
+
+// the invoices of every page in one list, to print them (100 per page is the API limit)
+export async function loadAllInvoices(authorizedRequest, range, signal) {
+  const list = await loadInvoices(authorizedRequest, { ...range, page: 1, limit: 100 }, signal);
+  for (let page = 2; page <= list.totalPages; page++) {
+    const next = await loadInvoices(authorizedRequest, { ...range, page, limit: 100 }, signal);
+    list.invoices.push(...next.invoices);
+  }
+  return list;
 }
 
 // The PDF needs the Authorization header, so a normal link cannot open it.

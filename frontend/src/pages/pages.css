@@ -127,6 +127,7 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .small-button:hover { background: var(--lilac); }
 .small-button.danger { color: #943b3b; }
 .stock-input { width: 76px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.price-input { width: 96px; }
 .stock-label { font-weight: 600; }
 .stock-label.ok { color: #42624a; }
 .stock-label.low { color: #6b4e12; }
@@ -146,6 +147,7 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 .product-form-dialog { width: min(680px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 25px; border-radius: 15px; }
 .product-form-dialog .close { position: absolute; top: 10px; right: 10px; }
 .product-form-dialog h2 { margin-bottom: 16px; padding-right: 40px; font-size: 1.5rem; }
+.product-form-dialog input:disabled { background: #f3eee6; color: var(--muted); }
 .form-errors { margin: 0 0 14px; padding: 10px 12px 10px 28px; border-radius: 7px; background: #f6dcd6; color: #943b3b; font-size: .875rem; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .form-actions .add { min-height: 43px; padding-inline: 15px; }
@@ -216,6 +218,8 @@ a.add { display: inline-flex; align-items: center; justify-content: center; }
 @media print {
   .skip, .header, .staff-nav, .footer, .toast, .back-link, .tabs, .date-range, .support-widget, .no-print { display: none !important; }
   .table-wrap, .invoice-lines { overflow: visible; border: 0; }
+  /* a row does not start on one sheet and end on the next one */
+  .data-table tr { break-inside: avoid; }
 }
 
 @media (max-width: 920px) {
