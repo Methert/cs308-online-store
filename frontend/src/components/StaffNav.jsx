@@ -8,7 +8,7 @@ const staffLinks = {
     { to: '/deliveries', label: 'Delivery list' },
   ],
   sales_manager: [
-    { to: '/sales', label: 'Discounts & invoices' },
+    { to: '/sales', label: 'Prices & invoices' },
     { to: '/returns', label: 'Return requests' },
     { to: '/revenue', label: 'Revenue' },
   ],

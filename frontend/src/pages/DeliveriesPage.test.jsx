@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test } from 'vitest';
-import { api, customer, failure, success } from '../test/api-fixture.js';
+import { api, customer, deferred, failure, success } from '../test/api-fixture.js';
 import { renderShop } from '../test/render-shop.jsx';
 
 const manager = { ...customer, id: 7, name: 'Demo Manager', email: 'pm@pokeshop.test', role: 'product_manager' };
@@ -35,9 +35,55 @@ function fakeShipments({ totalPages = 1 } = {}) {
   return shipments;
 }
 
-// the server answers a status change with the whole shipment
+// the server saves the new status and answers with the whole shipment
 function answerWith(shipment) {
-  return ({ body }) => success({ shipment: { ...shipment, status: body.status, completed: body.status === 'delivered' } });
+  return ({ body }) => {
+    Object.assign(shipment, { status: body.status, completed: body.status === 'delivered' });
+    return success({ shipment: { ...shipment } });
+  };
+}
+
+// a longer list: shipments 1 to `count` are all processing and the API sends 20 of them per page
+function fakeLongList(count) {
+  const shipments = [];
+  for (let id = 1; id <= count; id++) {
+    const shipment = { shipmentId: id, orderId: 2000 + id, customerId: 99, customerName: 'Demo Customer', distributor: kadikoy, status: 'processing',
+      completed: false, deliveryAddress: address, orderedAt: '2026-11-20T10:00:00Z', totalPrice: 22.5,
+      items: [{ deliveryId: 3000 + id, productId: 173, productName: 'Pikachu', quantity: 1, totalPrice: 22.5 }] };
+    shipments.push(shipment);
+    api.overrides.set(`PATCH /api/shipments/${id}/status`, answerWith(shipment));
+  }
+  api.overrides.set('GET /api/shipments', ({ url }) => {
+    const query = new URL(url, 'http://shop.test').searchParams;
+    const page = Number(query.get('page'));
+    const rows = query.get('status') ? shipments.filter(row => row.status === query.get('status')) : shipments;
+    return success({
+      shipments: rows.slice((page - 1) * 20, page * 20),
+      pagination: { page, limit: 20, total: rows.length, totalPages: Math.ceil(rows.length / 20) },
+    });
+  });
+  return shipments;
+}
+
+// the shipment IDs on the screen
+function shipmentIds() {
+  return screen.getAllByRole('rowheader').map(cell => Number(cell.textContent));
+}
+
+// every number from `first` to `last`
+function numbers(first, last) {
+  return Array.from({ length: last - first + 1 }, (_, index) => first + index);
+}
+
+// opens the delivery list with the filter "Processing" and waits for its rows
+async function openProcessing(user) {
+  renderShop('/deliveries');
+  await user.click(await screen.findByRole('button', { name: 'Processing' }));
+  await screen.findAllByRole('rowheader');
+}
+
+function markButton(id) {
+  return screen.getByRole('button', { name: `Mark in transit: shipment #${id}, order #${2000 + id}, Kadikoy Collectibles` });
 }
 
 // the order number of every row, it is the cell after the shipment ID (the order date is under it)
@@ -144,4 +190,78 @@ test('a long delivery list has pages', async () => {
   expect(await screen.findByText('Page 2 of 2')).toBeTruthy();
   expect(api.calls.filter(call => call.path === '/api/shipments').at(-1).url).toContain('page=2');
   expect(screen.getByRole('button', { name: 'Next' }).disabled).toBe(true);
+});
+
+test('a shipment that leaves the filter does not make the next page skip another one', async () => {
+  const user = userEvent.setup();
+  api.signIn(manager);
+  fakeLongList(41);
+  await openProcessing(user);
+  expect(shipmentIds()).toEqual(numbers(1, 20));
+  await user.click(markButton(1));
+  expect(await screen.findByText('Shipment #1 (order #2001) is now in transit.')).toBeTruthy();
+  // shipment 1 is not processing any more, so the first one of page 2 moves up to this page
+  await waitFor(() => expect(shipmentIds()).toEqual(numbers(2, 21)));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await screen.findByText('Page 2 of 2');
+  expect(shipmentIds()).toEqual(numbers(22, 41));
+});
+
+test('the page before is shown when the last shipment of the last page leaves the filter', async () => {
+  const user = userEvent.setup();
+  api.signIn(manager);
+  fakeLongList(21);
+  await openProcessing(user);
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await screen.findByText('Page 2 of 2');
+  expect(shipmentIds()).toEqual([21]);
+  await user.click(markButton(21));
+  expect(await screen.findByText('Shipment #21 (order #2021) is now in transit.')).toBeTruthy();
+  await waitFor(() => expect(shipmentIds()).toEqual(numbers(1, 20)));
+  // 20 shipments fit on one page
+  expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+});
+
+test('the pages and the other buttons wait until the moved shipment is saved', async () => {
+  const user = userEvent.setup();
+  api.signIn(manager);
+  const shipments = fakeLongList(41);
+  const saved = deferred();
+  api.overrides.set('PATCH /api/shipments/1/status', context => saved.promise.then(() => answerWith(shipments[0])(context)));
+  await openProcessing(user);
+  const loads = () => api.calls.filter(call => call.path === '/api/shipments').length;
+  const before = loads();
+  await user.click(markButton(1));
+  // opening page 2 now would skip the shipment that is about to move up from it
+  expect(screen.getByRole('button', { name: 'Next' }).disabled).toBe(true);
+  expect(markButton(2).disabled).toBe(true);
+  expect(loads()).toBe(before);
+
+  // the rows stay on the screen while the page is loaded again
+  const loaded = deferred();
+  const list = api.overrides.get('GET /api/shipments');
+  api.overrides.set('GET /api/shipments', context => loaded.promise.then(() => list(context)));
+  saved.resolve();
+  expect(await screen.findByText('Shipment #1 (order #2001) is now in transit.')).toBeTruthy();
+  await waitFor(() => expect(loads()).toBe(before + 1));
+  expect(shipmentIds()).toEqual(numbers(1, 20));
+  expect(screen.getByRole('button', { name: 'Next' }).disabled).toBe(true);
+  loaded.resolve();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Next' }).disabled).toBe(false));
+  expect(shipmentIds()).toEqual(numbers(2, 21));
+  expect(markButton(2).disabled).toBe(false);
+});
+
+test('a status change that could not be saved leaves the list as it is', async () => {
+  const user = userEvent.setup();
+  api.signIn(manager);
+  fakeLongList(21);
+  api.overrides.set('PATCH /api/shipments/1/status', failure('The shop is temporarily unavailable', 503));
+  await openProcessing(user);
+  await user.click(markButton(1));
+  expect((await screen.findByRole('alert')).textContent).toBe('Shipment #1: The shop is temporarily unavailable');
+  expect(shipmentIds()).toEqual(numbers(1, 20));
+  // it can be tried again
+  expect(markButton(1).disabled).toBe(false);
+  expect(screen.getByRole('button', { name: 'Next' }).disabled).toBe(false);
 });

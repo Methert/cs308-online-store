@@ -25,8 +25,8 @@ export function DeliveriesPage() {
   const [page, setPage] = useState(1);
   const [resource, setResource] = useState({ status: 'loading', shipments: [], totalPages: 1 });
   const [reload, setReload] = useState(0);
-  // id of the shipment that is being updated right now
-  const [updating, setUpdating] = useState(null);
+  // true while a shipment is saved and the list is loaded again, the buttons wait for that
+  const [updating, setUpdating] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const isManager = user?.role === 'product_manager';
@@ -35,10 +35,22 @@ export function DeliveriesPage() {
     if (!isManager || authStatus !== 'ready') return;
     const controller = new AbortController();
     const query = status === 'all' ? `?page=${page}` : `?status=${status}&page=${page}`;
-    setResource({ status: 'loading', shipments: [], totalPages: 1 });
+    // when the same page is loaded again the old rows stay on the screen until the new ones are here, so nothing blinks
+    setResource(current => (current.status === 'ready' && current.query === query ? current : { status: 'loading', shipments: [], totalPages: 1 }));
     authorizedRequest(`/shipments${query}`, { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) setResource({ status: 'ready', shipments: data.shipments, totalPages: data.pagination.totalPages }); })
-      .catch(err => { if (!controller.signal.aborted) setResource({ status: 'error', shipments: [], totalPages: 1, error: err.message }); });
+      .then(data => {
+        if (controller.signal.aborted) return;
+        const { totalPages } = data.pagination;
+        // the last shipment of the last page left the list, so that page does not exist any more
+        if (page > 1 && page > totalPages) setPage(Math.max(1, totalPages));
+        else setResource({ status: 'ready', query, shipments: data.shipments, totalPages });
+        setUpdating(false);
+      })
+      .catch(err => {
+        if (controller.signal.aborted) return;
+        setResource({ status: 'error', shipments: [], totalPages: 1, error: err.message });
+        setUpdating(false);
+      });
     return () => controller.abort();
   }, [isManager, user?.id, authStatus, authorizedRequest, status, page, reload]);
 
@@ -49,7 +61,7 @@ export function DeliveriesPage() {
 
   async function moveForward(shipment) {
     const next = nextStep[shipment.status];
-    setUpdating(shipment.shipmentId);
+    setUpdating(true);
     setMessage('');
     setError('');
     try {
@@ -60,12 +72,14 @@ export function DeliveriesPage() {
         shipments: current.shipments.map(row => (row.shipmentId === shipment.shipmentId ? data.shipment : row)),
       }));
       setMessage(`Shipment #${shipment.shipmentId} (order #${shipment.orderId}) is now ${statusLabels[data.shipment.status].toLowerCase()}.`);
+      // With a filter the shipment leaves the list and the ones after it move up one place.
+      // So the page is loaded again, otherwise "Next" would skip the first shipment of the next page.
+      setReload(value => value + 1);
     } catch (err) {
       setError(`Shipment #${shipment.shipmentId}: ${err.message}`);
       // 409 means the shipment or its order was changed by someone else (for example cancelled), so load the list again
       if (err.status === 409) setReload(value => value + 1);
-    } finally {
-      setUpdating(null);
+      else setUpdating(false);
     }
   }
 
@@ -110,7 +124,7 @@ export function DeliveriesPage() {
               <td className="address-cell">{shipment.deliveryAddress}</td>
               <td><span className={`status ${shipment.status}`}>{statusLabels[shipment.status]}</span></td>
               <td>{shipment.completed ? 'Yes' : 'No'}</td>
-              <td>{next && <button className="small-button" type="button" disabled={updating === shipment.shipmentId}
+              <td>{next && <button className="small-button" type="button" disabled={updating}
                 onClick={() => moveForward(shipment)}
                 aria-label={`${next.label}: shipment #${shipment.shipmentId}, order #${shipment.orderId}, ${shipment.distributor.name}`}>
                 {next.label}
@@ -132,7 +146,7 @@ export function DeliveriesPage() {
     </div>
     <div className="page-tools">
       <div className="filters" role="group" aria-label="Shipment status">
-        {statusFilters.map(value => <button type="button" key={value} aria-pressed={status === value} onClick={() => changeFilter(value)}>
+        {statusFilters.map(value => <button type="button" key={value} aria-pressed={status === value} disabled={updating} onClick={() => changeFilter(value)}>
           {value === 'all' ? 'All' : statusLabels[value]}
         </button>)}
       </div>
@@ -141,9 +155,9 @@ export function DeliveriesPage() {
     {error && <p className="account-error" role="alert">{error}</p>}
     {list}
     {resource.status === 'ready' && resource.totalPages > 1 && <div className="pager">
-      <button className="secondary" type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+      <button className="secondary" type="button" disabled={updating || page === 1} onClick={() => setPage(page - 1)}>Previous</button>
       <span>Page {page} of {resource.totalPages}</span>
-      <button className="secondary" type="button" disabled={page >= resource.totalPages} onClick={() => setPage(page + 1)}>Next</button>
+      <button className="secondary" type="button" disabled={updating || page >= resource.totalPages} onClick={() => setPage(page + 1)}>Next</button>
     </div>}
   </section>;
 }

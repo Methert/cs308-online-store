@@ -18,6 +18,8 @@ export function ProductForm({ product, products, categories, onSave, onClose }) 
     event.preventDefault();
     if (saving) return;
     const formErrors = validateProduct(values, products, product ? product.id : null);
+    // the browser gives a text like "12-5" as an empty value, without this it would be saved as "no cost"
+    if (event.target.elements.cost.validity.badInput) formErrors.push('Cost must be a number.');
     setErrors(formErrors);
     if (formErrors.length > 0) return;
     setSaving(true);
@@ -71,7 +73,14 @@ export function ProductForm({ product, products, categories, onSave, onClose }) 
         </div>
         <div className="account-field">
           <label htmlFor="product-price">Price ($)</label>
-          <input id="product-price" name="price" type="number" min="0" step="0.01" inputMode="decimal" value={values.price} onChange={updateValue} />
+          <input id="product-price" name="price" type="number" min="0" step="0.01" inputMode="decimal" value={values.price} onChange={updateValue}
+            disabled={product !== null} aria-describedby={product ? 'product-price-help' : undefined} />
+          {product && <p className="field-help" id="product-price-help">The sales manager changes the price.</p>}
+        </div>
+        <div className="account-field">
+          <label htmlFor="product-cost">Cost ($, optional)</label>
+          <input id="product-cost" name="cost" type="number" min="0" step="0.01" inputMode="decimal" placeholder="Half of the price"
+            value={values.cost} onChange={updateValue} />
         </div>
         <div className="account-field">
           <label htmlFor="product-stock">Quantity in stock</label>
@@ -81,7 +90,7 @@ export function ProductForm({ product, products, categories, onSave, onClose }) 
           <label htmlFor="product-warranty">Warranty status</label>
           <input id="product-warranty" name="warranty" placeholder="30-day authenticity guarantee" value={values.warranty} onChange={updateValue} />
         </div>
-        <div className="account-field">
+        <div className="account-field wide">
           <label htmlFor="product-distributor">Distributor</label>
           <input id="product-distributor" name="distributor" value={values.distributor} onChange={updateValue} />
         </div>

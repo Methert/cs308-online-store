@@ -84,7 +84,7 @@ export function ManagePage() {
   async function saveProduct(values) {
     if (editing === 'new') {
       const data = await authorizedRequest('/products', {
-        method: 'POST', body: { ...toServerProduct(values), stockQuantity: Number(values.stock) },
+        method: 'POST', body: { ...toServerProduct(values), price: Number(values.price), stockQuantity: Number(values.stock) },
       });
       showSaved(data.product, `${data.product.name} was added.`);
     } else {
