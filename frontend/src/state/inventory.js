@@ -22,6 +22,7 @@ export const emptyProduct = {
   rarity: '',
   condition: 'near_mint',
   price: '',
+  cost: '',
   stock: '',
   warranty: '',
   distributor: '',
@@ -31,6 +32,11 @@ export const emptyProduct = {
 // "12.90" -> 1290, prices are kept in cents like in data/cards.js
 export function toCents(value) {
   return Math.round(Number(value) * 100);
+}
+
+// 1290 -> "12.90", the text of a price in a form field
+export function toDollars(cents) {
+  return (cents / 100).toFixed(2);
 }
 
 export function isWholeNumber(value) {
@@ -49,7 +55,10 @@ export function validateProduct(values, products, currentId = null) {
   if (!values.description.trim()) errors.push('Description is required.');
   if (!values.warranty.trim()) errors.push('Warranty status is required.');
   if (!values.distributor.trim()) errors.push('Distributor is required.');
-  if (!(Number(values.price) > 0)) errors.push('Price must be more than $0.');
+  // only a new product gets its price here, after that the sales manager changes it (Req. 11)
+  if (currentId === null && !(Number(values.price) > 0)) errors.push('Price must be more than $0.');
+  // the cost can stay empty, Number('') is 0
+  if (!(Number(values.cost) >= 0)) errors.push('Cost cannot be negative.');
   if (!isWholeNumber(values.stock)) errors.push('Stock must be a whole number (0 or more).');
 
   // two products can not have the same serial number
@@ -68,7 +77,8 @@ export function productToValues(product) {
     serial: product.serial,
     rarity: product.rarity,
     condition: product.condition,
-    price: (product.price / 100).toFixed(2),
+    price: toDollars(product.price),
+    cost: product.cost === null ? '' : toDollars(product.cost),
     stock: String(product.stock),
     warranty: product.warranty,
     distributor: product.distributor,

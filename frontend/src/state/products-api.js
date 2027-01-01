@@ -12,6 +12,8 @@ export function fromServerProduct(product) {
     rarity: product.rarity,
     condition: product.condition,
     price: toCents(product.price),
+    // null = no cost, the revenue page counts half of the price then (Req. 11)
+    cost: product.cost === null ? null : toCents(product.cost),
     stock: product.stockQuantity,
     warranty: product.warrantyStatus,
     distributor: product.distributor,
@@ -21,7 +23,8 @@ export function fromServerProduct(product) {
 }
 
 // body for POST /api/products and PATCH /api/products/:id
-// the stock is not in it, PATCH only changes the stock through /api/products/:id/stock
+// The price and the stock are not in it, only POST takes them. After that the sales manager changes
+// the price (see sales-api.js) and the stock has its own request, /api/products/:id/stock.
 export function toServerProduct(values) {
   return {
     categoryId: Number(values.categoryId),
@@ -31,7 +34,7 @@ export function toServerProduct(values) {
     rarity: values.rarity.trim(),
     condition: values.condition,
     description: values.description.trim(),
-    price: Number(values.price),
+    cost: values.cost === '' ? null : Number(values.cost),
     warrantyStatus: values.warranty.trim(),
     distributor: values.distributor.trim(),
   };

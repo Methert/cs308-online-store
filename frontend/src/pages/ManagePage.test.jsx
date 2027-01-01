@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { api, customer, deferred, failure, success } from '../test/api-fixture.js';
@@ -48,7 +48,7 @@ test('a new product is checked, sent to the API and added to the list', async ()
   api.overrides.set('POST /api/products', ({ body }) => {
     // the server has its own checks, for example for the decimals of the price
     if (body.price === 15.999) return failure('Validation failed', 400, [{ field: 'price', message: 'Price can have at most 2 decimals' }]);
-    return success({ product: { ...body, id: 301, category, imageUrl: null, cost: null, isActive: true } }, 201);
+    return success({ product: { ...body, id: 301, category, imageUrl: null, isActive: true } }, 201);
   });
   await user.click(screen.getByRole('button', { name: 'Add product' }));
   const form = within(screen.getByRole('dialog', { name: 'Add a product' }));
@@ -64,6 +64,7 @@ test('a new product is checked, sent to the API and added to the list', async ()
   await user.selectOptions(form.getByLabelText('Condition'), 'mint');
   await user.type(form.getByLabelText('Rarity'), 'Ultra rare');
   await user.type(form.getByLabelText('Price ($)'), '15.999');
+  await user.type(form.getByLabelText('Cost ($, optional)'), '7.25');
   await user.type(form.getByLabelText('Quantity in stock'), '3');
   await user.type(form.getByLabelText('Warranty status'), '30-day authenticity guarantee');
   await user.type(form.getByLabelText('Distributor'), 'The Pokémon Company International');
@@ -79,7 +80,7 @@ test('a new product is checked, sent to the API and added to the list', async ()
   expect(screen.getByRole('rowheader', { name: 'Mewtwo' })).toBeTruthy();
   expect(api.calls.filter(call => call.method === 'POST' && call.path === '/api/products').at(-1).body).toEqual({
     categoryId: 3, name: 'Mewtwo', model: '150/165', serialNumber: 'PC-151-150', rarity: 'Ultra rare', condition: 'mint',
-    description: 'Mewtwo floats in a purple glow.', price: 15, warrantyStatus: '30-day authenticity guarantee',
+    description: 'Mewtwo floats in a purple glow.', price: 15, cost: 7.25, warrantyStatus: '30-day authenticity guarantee',
     distributor: 'The Pokémon Company International', stockQuantity: 3,
   });
 });
@@ -88,26 +89,89 @@ test('editing sends the details and the stock in their own requests', async () =
   const user = userEvent.setup();
   const products = await renderManage();
   const pikachu = products.find(product => product.id === 173);
-  api.overrides.set('PATCH /api/products/173', ({ body }) => success({ product: { ...pikachu, price: body.price } }));
-  api.overrides.set('PATCH /api/products/173/stock', ({ body }) => success({ product: { ...pikachu, price: 24, stockQuantity: pikachu.stockQuantity + body.change } }));
+  api.overrides.set('PATCH /api/products/173', ({ body }) => success({ product: { ...pikachu, model: body.model } }));
+  api.overrides.set('PATCH /api/products/173/stock', ({ body }) => success({ product: { ...pikachu, model: '25/165', stockQuantity: pikachu.stockQuantity + body.change } }));
   await user.click(screen.getByRole('button', { name: 'Edit Pikachu' }));
   const form = within(screen.getByRole('dialog', { name: 'Edit Pikachu' }));
-  expect(form.getByLabelText('Price ($)').value).toBe('22.50');
   expect(form.getByLabelText('Category').value).toBe('3');
-  await user.clear(form.getByLabelText('Price ($)'));
-  await user.type(form.getByLabelText('Price ($)'), '24');
+  await user.clear(form.getByLabelText('Model'));
+  await user.type(form.getByLabelText('Model'), '25/165');
   await user.clear(form.getByLabelText('Quantity in stock'));
   await user.type(form.getByLabelText('Quantity in stock'), '9');
   await user.click(form.getByRole('button', { name: 'Save changes' }));
   expect(await screen.findByText('Pikachu was saved.')).toBeTruthy();
 
   const row = screen.getByRole('rowheader', { name: 'Pikachu' }).closest('tr');
-  expect(within(row).getByText('$24.00')).toBeTruthy();
+  expect(within(row).getByText('25/165')).toBeTruthy();
   expect(within(row).getByText('9')).toBeTruthy();
   const details = api.calls.find(call => call.method === 'PATCH' && call.path === '/api/products/173');
-  expect(details.body).toMatchObject({ price: 24, serialNumber: 'PC-151-173', categoryId: 3 });
+  expect(details.body).toMatchObject({ model: '25/165', serialNumber: 'PC-151-173', categoryId: 3 });
   expect(details.body).not.toHaveProperty('stockQuantity');
   expect(api.calls.find(call => call.path === '/api/products/173/stock').body).toEqual({ change: 2 });
+});
+
+test('editing does not change the price, also when the sales manager changed it in the meantime', async () => {
+  const user = userEvent.setup();
+  const products = await renderManage();
+  const pikachu = products.find(product => product.id === 173);
+  // the list shows $22.50, a moment later the sales manager made it $30
+  api.overrides.set('PATCH /api/products/173', ({ body }) => success({ product: { ...pikachu, price: 30, ...body } }));
+  await user.click(screen.getByRole('button', { name: 'Edit Pikachu' }));
+  const form = within(screen.getByRole('dialog', { name: 'Edit Pikachu' }));
+  expect(form.getByLabelText('Price ($)').value).toBe('22.50');
+  expect(form.getByLabelText('Price ($)').disabled).toBe(true);
+  expect(form.getByText('The sales manager changes the price.')).toBeTruthy();
+  await user.click(form.getByRole('button', { name: 'Save changes' }));
+  expect(await screen.findByText('Pikachu was saved.')).toBeTruthy();
+  expect(api.calls.find(call => call.method === 'PATCH').body).not.toHaveProperty('price');
+  const row = screen.getByRole('rowheader', { name: 'Pikachu' }).closest('tr');
+  expect(within(row).getByText('$30.00')).toBeTruthy();
+});
+
+test('the cost of a product can be changed and removed again', async () => {
+  const user = userEvent.setup();
+  const products = await renderManage();
+  const pikachu = products.find(product => product.id === 173);
+  api.overrides.set('PATCH /api/products/173', ({ body }) => success({ product: { ...pikachu, cost: body.cost } }));
+  const costs = () => api.calls.filter(call => call.method === 'PATCH').map(call => call.body.cost);
+  const openForm = async () => {
+    await user.click(screen.getByRole('button', { name: 'Edit Pikachu' }));
+    return within(screen.getByRole('dialog', { name: 'Edit Pikachu' }));
+  };
+
+  // no cost yet, a negative one is not sent
+  let form = await openForm();
+  expect(form.getByLabelText('Cost ($, optional)').value).toBe('');
+  await user.type(form.getByLabelText('Cost ($, optional)'), '-4');
+  await user.click(form.getByRole('button', { name: 'Save changes' }));
+  expect(form.getByRole('alert').textContent).toBe('Cost cannot be negative.');
+  expect(costs()).toEqual([]);
+  await user.clear(form.getByLabelText('Cost ($, optional)'));
+  await user.type(form.getByLabelText('Cost ($, optional)'), '9.4');
+  await user.click(form.getByRole('button', { name: 'Save changes' }));
+  expect(await screen.findByText('Pikachu was saved.')).toBeTruthy();
+  expect(costs()).toEqual([9.4]);
+
+  form = await openForm();
+  expect(form.getByLabelText('Cost ($, optional)').value).toBe('9.40');
+  await user.clear(form.getByLabelText('Cost ($, optional)'));
+  await user.click(form.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(costs()).toEqual([9.4, null]));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit Pikachu' })).toBeNull());
+  form = await openForm();
+  expect(form.getByLabelText('Cost ($, optional)').value).toBe('');
+});
+
+test('a cost that is not a number is not saved as an empty cost', async () => {
+  const user = userEvent.setup();
+  await renderManage();
+  await user.click(screen.getByRole('button', { name: 'Edit Pikachu' }));
+  const form = within(screen.getByRole('dialog', { name: 'Edit Pikachu' }));
+  // after "12-5" a browser gives an empty value with badInput, jsdom cannot do that
+  Object.defineProperty(form.getByLabelText('Cost ($, optional)'), 'validity', { value: { badInput: true } });
+  await user.click(form.getByRole('button', { name: 'Save changes' }));
+  expect(form.getByRole('alert').textContent).toBe('Cost must be a number.');
+  expect(api.calls.some(call => call.method === 'PATCH')).toBe(false);
 });
 
 test('removing asks first, takes the product off sale and it can be put back', async () => {
