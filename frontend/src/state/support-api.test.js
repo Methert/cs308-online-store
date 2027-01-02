@@ -88,14 +88,19 @@ test('loadConversation requests the conversation by id', async () => {
 });
 
 test('loadCustomerContext requests the agent context endpoint', async () => {
-  const contextPayload = { customer: { name: 'Demo', email: 'demo@example.test' }, orders: [] };
-  const authorizedRequest = vi.fn().mockResolvedValue(contextPayload);
+  const customerContext = {
+    profile: { name: 'Demo', email: 'demo@example.test' },
+    orders: [],
+    cart: [],
+    wishlist: [],
+  };
+  const authorizedRequest = vi.fn().mockResolvedValue({ customerContext });
   const signal = new AbortController().signal;
 
   const result = await loadCustomerContext(authorizedRequest, 12, signal);
 
   expect(authorizedRequest).toHaveBeenCalledWith('/support/agent/conversations/12/context', { signal });
-  expect(result).toEqual(contextPayload);
+  expect(result).toEqual(customerContext);
 });
 
 test('sendAgentMessage posts the message body and returns the created message', async () => {

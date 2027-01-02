@@ -9,6 +9,7 @@ import {
   loadAgentQueue,
   loadConversation,
   loadCustomerContext,
+  sendAgentAttachment,
   sendAgentMessage,
   watchAgentQueue,
 } from '../state/support-api.js';
@@ -51,6 +52,8 @@ export function SupportPage() {
   const [chatDetail, setChatDetail] = useState(null);
   const [customerContext, setCustomerContext] = useState(null);
   const [replyDraft, setReplyDraft] = useState('');
+  const [selectedFile, setSelectedFile] = useState(null);
+  const fileInputRef = useRef(null)
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -143,6 +146,8 @@ export function SupportPage() {
       setChatDetail(null);
       setCustomerContext(null);
       setReplyDraft('');
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
     setError('');
     // also loads the same chat again when it could not be loaded the first time
@@ -171,12 +176,16 @@ export function SupportPage() {
   async function handleSendReply(event) {
     event.preventDefault();
     const body = replyDraft.trim();
-    if (!body || !activeChatId || busy) return;
+    if ((!body && !selectedFile) || !activeChatId || busy) return;
     setSending(true);
     setError('');
     try {
-      const sent = await sendAgentMessage(authorizedRequest, activeChatId, body);
+      const sent = selectedFile
+        ? await sendAgentAttachment(authorizedRequest, activeChatId, selectedFile, body)
+        : await sendAgentMessage(authorizedRequest, activeChatId, body);
       setReplyDraft('');
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       setChatDetail(current =>
         current?.id === activeChatId
           ? {
@@ -190,7 +199,6 @@ export function SupportPage() {
       setReload(count => count + 1);
     } catch (err) {
       setError(err.message);
-      // 409 means the customer ended the chat, load it again to show that it is closed
       if (err.status === 409) setReload(count => count + 1);
     } finally {
       setSending(false);
@@ -297,7 +305,11 @@ export function SupportPage() {
                 {(chatDetail.messages ?? []).map(msg => (
                   <li key={msg.id} className={`agent-message ${msg.senderType === 'agent' ? 'from-agent' : 'from-customer'}`}>
                     <strong>{msg.senderType === 'agent' ? 'You' : chatName}</strong>
-                    <p>{msg.body || 'Sent a file'}</p>
+                    {msg.body && <p>{msg.body}</p>}
+                    {!msg.body && !msg.attachments?.length && <p>Sent a file</p>}
+                    {msg.attachments?.map(att => (
+                      <ChatAttachment key={att.id} attachment={att} />
+                    ))}
                     <small className="id-note">{formatTime(msg.createdAt)}</small>
                   </li>
                 ))}
@@ -312,7 +324,14 @@ export function SupportPage() {
                   onChange={e => setReplyDraft(e.target.value)}
                   disabled={sending}
                 />
-                <button className="add" type="submit" disabled={busy || !replyDraft.trim()}>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  aria-label="Attach file"
+                  onChange={e => setSelectedFile(e.target.files?.[0] ?? null)}
+                  disabled={sending}
+                />
+                <button className="add" type="submit" disabled={busy || (!replyDraft.trim() && !selectedFile)}>
                   Send
                 </button>
               </form>}
@@ -322,12 +341,18 @@ export function SupportPage() {
               <div className="agent-context-box">
                 <h3>Customer context</h3>
                 <p>
-                  {customerContext.customer
-                    ? `${customerContext.customer.name} (${customerContext.customer.email})`
+                  {customerContext.profile
+                    ? `${customerContext.profile.name} (${customerContext.profile.email})`
                     : 'Guest customer (not signed in)'}
                 </p>
                 {Array.isArray(customerContext.orders) && (
                   <p>Orders: {customerContext.orders.length}</p>
+                )}
+                {Array.isArray(customerContext.cart) && (
+                  <p>Cart items: {customerContext.cart.length}</p>
+                )}
+                {Array.isArray(customerContext.wishlist) && (
+                  <p>Wishlist items: {customerContext.wishlist.length}</p>
                 )}
               </div>
             )}

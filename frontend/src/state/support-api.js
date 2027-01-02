@@ -49,13 +49,25 @@ export async function loadConversation(authorizedRequest, id, signal) {
 }
 
 export async function loadCustomerContext(authorizedRequest, id, signal) {
-  return authorizedRequest(`/support/agent/conversations/${id}/context`, { signal });
+  const data = await authorizedRequest(`/support/agent/conversations/${id}/context`, { signal });
+  return data.customerContext;
 }
 
 export async function sendAgentMessage(authorizedRequest, id, body) {
   const data = await authorizedRequest(`/support/conversations/${id}/messages`, {
     method: 'POST',
     body: { body },
+  });
+  return data.message;
+}
+
+export async function sendAgentAttachment(authorizedRequest, id, file, body = '') {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (body) formData.append('message', body);
+  const data = await authorizedRequest(`/support/conversations/${id}/attachments`, {
+    method: 'POST',
+    body: formData,
   });
   return data.message;
 }

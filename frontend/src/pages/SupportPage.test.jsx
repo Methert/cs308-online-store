@@ -245,8 +245,12 @@ test('support agent can open an active chat, view customer context, reply, and c
   );
   api.overrides.set('GET /api/support/agent/conversations/22/context', () =>
     success({
-      customer: { id: 99, name: 'Demo Customer', email: 'customer@pokeshop.test' },
-      orders: [{ id: 1001 }],
+      customerContext: {
+        profile: { id: 99, name: 'Demo Customer', email: 'customer@pokeshop.test' },
+        orders: [{ id: 1001 }],
+        cart: [],
+        wishlist: [],
+      },
     }),
   );
   api.overrides.set('POST /api/support/conversations/22/messages', ({ body }) => {
