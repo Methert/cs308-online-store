@@ -125,4 +125,36 @@ describe('Real-Time Support Chat API & Agent Queue (Req #13)', () => {
       .send({ body: 'One more thing' });
     expect(msgAfterClose.status).toBe(409);
   });
+
+  test('prevents an agent from replying to an unclaimed conversation', async () => {
+    const { app, bearerFor } = createTestApp();
+    const start = await request(app)
+      .post('/api/support/conversations')
+      .send({ guestName: 'Brock', message: 'Need help with my order' });
+    const convId = start.body.data.conversation.id;
+
+    const replyRes = await request(app)
+      .post(`/api/support/conversations/${convId}/messages`)
+      .set('Authorization', bearerFor('support_agent', 20))
+      .send({ body: 'Looking into it!' });
+    expect(replyRes.status).toBe(409);
+  });
+
+  test('prevents a second agent from closing a conversation claimed by another agent', async () => {
+    const { app, bearerFor } = createTestApp();
+    const start = await request(app)
+      .post('/api/support/conversations')
+      .send({ guestName: 'Misty', message: 'Hello' });
+    const convId = start.body.data.conversation.id;
+
+    const claimRes = await request(app)
+      .patch(`/api/support/agent/conversations/${convId}/claim`)
+      .set('Authorization', bearerFor('support_agent', 20));
+    expect(claimRes.status).toBe(200);
+
+    const otherCloseRes = await request(app)
+      .patch(`/api/support/conversations/${convId}/close`)
+      .set('Authorization', bearerFor('support_agent', 21));
+    expect(otherCloseRes.status).toBe(403);
+  });
 });

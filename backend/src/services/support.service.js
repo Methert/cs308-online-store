@@ -133,8 +133,13 @@ function createSupportService({ supportRepository, supportHub }) {
       }
 
       const { actorRole } = assertParticipantAccess(conversation, { user, guestToken });
-      if (actorRole === 'agent' && conversation.agentId && conversation.agentId !== user.id) {
-        throw new AppError(403, 'This conversation is claimed by another support agent');
+      if (actorRole === 'agent') {
+        if (!conversation.agentId) {
+          throw new AppError(409, 'Claim this conversation before replying');
+        }
+        if (conversation.agentId !== user.id) {
+          throw new AppError(403, 'This conversation is claimed by another support agent');
+        }
       }
 
       const senderType = actorRole === 'agent' ? 'agent' : 'customer';
@@ -158,9 +163,9 @@ function createSupportService({ supportRepository, supportHub }) {
       if (!conversation) {
         throw new AppError(404, 'Support conversation not found');
       }
-      assertParticipantAccess(conversation, { user, guestToken });
-      if (conversation.status === 'closed') {
-        return toConversationView(conversation);
+      const { actorRole } = assertParticipantAccess(conversation, { user, guestToken });
+      if (actorRole === 'agent' && conversation.agentId && conversation.agentId !== user.id) {
+        throw new AppError(403, 'This conversation is claimed by another support agent');
       }
 
       const closed = await supportRepository.closeConversation(conversationId);
